@@ -25,7 +25,8 @@ export const DEFAULT_SITE = {
   // who can be ticked as going on a trip (the map's "Who went" panel filters by these)
   people: [
     { id: 'evan', name: 'Evan' }, { id: 'caroline', name: 'Caroline' }, { id: 'charlotte', name: 'Charlotte' },
-    { id: 'sophia', name: 'Sophia' }, { id: 'hunter', name: 'Hunter' }, { id: 'friends', name: 'Friends' },
+    { id: 'sophia', name: 'Sophia' }, { id: 'hunter', name: 'Hunter' }, { id: 'travis', name: 'Travis' },
+    { id: 'meghan', name: 'Meghan' }, { id: 'tia', name: 'Tia' }, { id: 'bryan', name: 'Bryan' },
   ],
 };
 

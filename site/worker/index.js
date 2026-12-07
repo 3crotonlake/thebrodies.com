@@ -146,7 +146,7 @@ async function getData(request, env) {
   // once: each trip's old group (Brodie Family, Evan & Caroline, …) becomes the people who went
   if (!site.peopleMigrated) {
     const fam = ['evan', 'caroline', 'charlotte', 'sophia', 'hunter'];
-    const map = { brodie: fam, 'evan-caroline': ['evan', 'caroline'], friends: ['evan', 'caroline', 'friends'], evan: ['evan'], caroline: ['caroline'] };
+    const map = { brodie: fam, 'evan-caroline': ['evan', 'caroline'], friends: ['evan', 'caroline'], evan: ['evan'], caroline: ['caroline'] };
     for (const t of trips) if (!Array.isArray(t.people)) { t.people = map[t.group] || []; await saveTrip(env, t); }
     site.peopleMigrated = true;
     await saveMeta(env, 'site', site);
