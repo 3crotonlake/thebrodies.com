@@ -217,7 +217,8 @@ function tripDests(t) {
 // pin colors come from the trip's group (Brodie Family, Evan & Caroline, …); trips with no group are gray
 const NO_GROUP = { id: '', name: 'Not assigned', color: '#8a8479' };
 const groupOf = (t) => (state.groups || []).find((g) => g.id === t.group) || NO_GROUP;
-const groupColor = (t) => groupOf(t).color;
+const groupColor = () => '#c4552d'; // one pin color now; who went is shown in the map's "Who went" panel
+const peopleOf = (t) => (t.people || []).map((id) => (state.people || []).find((p) => p.id === id)).filter(Boolean);
 const tripYear = (t) => (t.startDate || t.endDate || '').slice(0, 4) || 'Undated';
 
 // ---------- home ----------
@@ -245,131 +246,115 @@ function renderHome() {
         <div class="stats"><div><b>${trips.length}</b><span>Trips</span></div><div class="${countries ? 'hasTip' : ''}" ${countries ? 'tabindex="0"' : ''}><b>${countries}</b><span>Countries</span>
           ${countries ? `<ul class="tip" role="tooltip">${countryList.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div></div>
       </section>
-      <div id="map" class="map"></div>
+      <div class="mapwho"><div id="map" class="map"></div><aside class="who" id="who"></aside></div>
       <div class="section-head"><h2>Trips</h2>${state.admin ? '<button class="primary" id="newTrip">+ New trip</button>' : ''}</div>
       ${trips.length ? yearGroups(trips).map(([year, list]) => `
         <section class="year"><h3 class="year-h">${esc(year)}</h3><div class="year-n">${list.length} trip${list.length > 1 ? 's' : ''}</div>
         <div class="tiles">${list.map((t) => {
           const c = coverOf(t);
           const sub = fmtRangeNoYear(t.startDate, t.endDate); // the year heading already says the year
-          return `<div class="tilewrap" data-group="${esc(t.group || '')}"><a class="tile" href="#/trip/${t.id}">
-            <div class="timg zcov" style="${c ? zcov(c, t.cropTile) + ';' : ''}border-bottom:4px solid ${groupColor(t)}"></div>
+          return `<div class="tilewrap" data-id="${esc(t.id)}"><a class="tile" href="#/trip/${t.id}">
+            <div class="timg zcov" style="${c ? zcov(c, t.cropTile) : ''}"></div>
             <div class="tt">${esc(t.title)}</div><div class="ts">${esc(sub)}</div></a>${state.admin ? `<button type="button" class="tile-edit" data-edit="${t.id}" title="Edit this trip" aria-label="Edit ${esc(t.title)}">✎</button>` : ''}</div>`;
         }).join('')}</div></section>`).join('') : `<div class="empty">No trips yet.${state.admin ? ' Click “+ New trip” to add your first one.' : ''}</div>`}
     </div>`;
 
   const m = newMap('map');
-  // one pin per country (or per US state), at the middle of it. Colour = the group of the first trip there.
-  const pts = [], layers = new Map(); // group id -> layer group
-  const keyGroups = [...(state.groups || []), NO_GROUP];
-  keyGroups.forEach((g) => layers.set(g.id, L.layerGroup().addTo(m)));
-  const spots = new Map(); // 'Country' or 'Country|State' -> { d, trips }
-  for (const t of state.trips) for (const d of pinDests(t)) { // only what is on the trip itself, never its places
-    const k = destKey(d);
-    if (!spots.has(k)) spots.set(k, { d, trips: [] });
-    spots.get(k).trips.push(t);
-  }
-  for (const [k, { d, trips }] of spots) {
-    trips.sort((x, y) => (x.startDate || '9999').localeCompare(y.startDate || '9999'));
-    const c = state.geoCenters?.[k]; // looked up from OpenStreetMap when the trip is saved
-    if (!c) continue;
-    const g = groupOf(trips[0]);
-    pts.push([c.lat, c.lng]);
-    L.marker([c.lat, c.lng], { icon: pinIcon(g.color) }).addTo(layers.get(g.id))
-      .bindPopup(`<b>${esc(d.city || d.state || d.country)}</b>${d.city || d.state ? ' <span class="meta">· ' + esc([d.city ? d.state : '', d.city || d.state ? d.country : ''].filter(Boolean).join(', ') || d.country) + '</span>' : ''}${trips.map((t) => `<br><a href="#/trip/${t.id}">${esc(t.title)}</a>${groupOf(t).id ? ` <span class="meta">· ${esc(groupOf(t).name)}</span>` : ''}${state.admin ? ` <a href="#" class="popedit" data-edit="${t.id}">✎ Edit</a>` : ''}`).join('')}`);
-  }
+  // one pin per country (or per US state, or city), at the middle of it; the "Who went" panel narrows them down
+  const pinLayer = L.layerGroup().addTo(m), allPts = [];
+  const drawPins = (shown) => {
+    pinLayer.clearLayers();
+    const spots = new Map(); // destKey -> { d, trips }
+    for (const t of shown) for (const d of pinDests(t)) { // only what is on the trip itself, never its places
+      const k = destKey(d);
+      if (!spots.has(k)) spots.set(k, { d, trips: [] });
+      spots.get(k).trips.push(t);
+    }
+    const pts = [];
+    for (const [k, { d, trips }] of spots) {
+      trips.sort((x, y) => (x.startDate || '9999').localeCompare(y.startDate || '9999'));
+      const c = state.geoCenters?.[k]; // looked up from OpenStreetMap when the trip is saved
+      if (!c) continue;
+      pts.push([c.lat, c.lng]);
+      L.marker([c.lat, c.lng], { icon: pinIcon() }).addTo(pinLayer)
+        .bindPopup(`<b>${esc(d.city || d.state || d.country)}</b>${d.city || d.state ? ' <span class="meta">· ' + esc([d.city ? d.state : '', d.city || d.state ? d.country : ''].filter(Boolean).join(', ') || d.country) + '</span>' : ''}${trips.map((t) => { const who = peopleOf(t).map((p) => p.name).join(', '); return `<br><a href="#/trip/${t.id}">${esc(t.title)}</a>${who ? ` <span class="meta">· ${esc(who)}</span>` : ''}${state.admin ? ` <a href="#" class="popedit" data-edit="${t.id}">✎ Edit</a>` : ''}`; }).join('')}`);
+    }
+    return pts;
+  };
+  allPts.push(...drawPins(state.trips));
   // ✎ Edit in a pin's popup opens the trip form right here
   m.on('popupopen', (e) => e.popup.getElement().querySelectorAll('[data-edit]').forEach((a) => {
     a.onclick = (ev) => { ev.preventDefault(); const t = state.trips.find((x) => x.id === a.dataset.edit); m.closePopup(); if (t) tripModal(t); };
   }));
-  const fitAll = () => (pts.length ? m.fitBounds(pts, { padding: [30, 30], maxZoom: 6 }) : m.setView([25, 10], 2));
-  fitAll();
-  addResetControl(m, fitAll);
+  let curPts = allPts;
+  const fitPts = (pts) => (pts.length ? m.fitBounds(pts, { padding: [30, 30], maxZoom: 6 }) : m.setView([25, 10], 2));
+  fitPts(allPts);
+  addResetControl(m, () => fitPts(curPts));
 
-  // the key filters the page: click one or more groups to see only those pins and trips; "Show all" (or clicking them again) brings everything back
-  const picked = new Set(); // group ids; empty = show everything
-  const legendBtns = new Map();
-  let showAll;
-  const applyFilter = () => {
-    const all = !picked.size;
-    keyGroups.forEach((g) => {
-      const on = all || picked.has(g.id);
-      if (on !== m.hasLayer(layers.get(g.id))) on ? m.addLayer(layers.get(g.id)) : m.removeLayer(layers.get(g.id));
-      const b = legendBtns.get(g.id);
-      if (b) { b.classList.toggle('on', !all && on); b.classList.toggle('dim', !all && !on); }
-    });
-    if (showAll) showAll.hidden = all;
-    document.querySelectorAll('.tilewrap').forEach((w) => { w.hidden = !all && !picked.has(w.dataset.group); });
+  // "Who went": click one or more names to see only the trips they were all on
+  const picked = new Set();
+  const who = $('#who');
+  const people = (state.people || []).filter((p) => state.trips.some((t) => (t.people || []).includes(p.id)) || state.admin);
+  const drawWho = (n) => {
+    const names = [...picked].map((id) => (state.people.find((p) => p.id === id) || {}).name).filter(Boolean);
+    who.innerHTML = `<div class="who-h">Who went</div>
+      <div class="who-list">${people.map((p) => `<button type="button" data-p="${esc(p.id)}" class="${picked.has(p.id) ? 'on' : ''}">${esc(p.name)} <span>${state.trips.filter((t) => (t.people || []).includes(p.id)).length}</span></button>`).join('')}</div>
+      <div class="who-status meta">${picked.size ? `${n} trip${n === 1 ? '' : 's'} with ${esc(names.join(' & '))}` : 'Click names to see their trips'}</div>
+      ${picked.size ? '<button type="button" class="small" data-all>Show everyone</button>' : ''}
+      ${state.admin ? '<button type="button" class="small who-edit" data-names>✎ Edit names</button>' : ''}`;
+    who.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { picked.has(b.dataset.p) ? picked.delete(b.dataset.p) : picked.add(b.dataset.p); apply(); }));
+    const all = who.querySelector('[data-all]'); if (all) all.onclick = () => { picked.clear(); apply(); };
+    const ed = who.querySelector('[data-names]'); if (ed) ed.onclick = peopleModal;
+  };
+  const apply = () => {
+    const shown = state.trips.filter((t) => [...picked].every((id) => (t.people || []).includes(id)));
+    const ids = new Set(shown.map((t) => t.id));
+    curPts = picked.size ? drawPins(shown) : (drawPins(state.trips), allPts);
+    fitPts(curPts);
+    document.querySelectorAll('.tilewrap').forEach((w) => { w.hidden = !ids.has(w.dataset.id); });
     document.querySelectorAll('section.year').forEach((s) => {
       const n = s.querySelectorAll('.tilewrap:not([hidden])').length;
       s.hidden = !n;
       const c = s.querySelector('.year-n'); if (c) c.textContent = `${n} trip${n > 1 ? 's' : ''}`;
     });
+    drawWho(shown.length);
   };
-  const legend = L.control({ position: 'bottomleft' });
-  legend.onAdd = () => {
-    const d = L.DomUtil.create('div', 'legend');
-    keyGroups.forEach((g) => {
-      if (!g.id && !state.trips.some((t) => !t.group && t.places.length)) return; // only show "Not assigned" if needed
-      const b = L.DomUtil.create('button', '', d);
-      b.type = 'button'; b.innerHTML = `<i style="background:${g.color}"></i>${esc(g.name)}`;
-      b.title = 'Show only these trips';
-      b.onclick = () => { if (picked.has(g.id)) picked.delete(g.id); else picked.add(g.id); applyFilter(); };
-      legendBtns.set(g.id, b);
-    });
-    showAll = L.DomUtil.create('button', 'editkey', d);
-    showAll.type = 'button'; showAll.textContent = 'Show all'; showAll.hidden = true;
-    showAll.onclick = () => { picked.clear(); applyFilter(); };
-    if (state.admin) {
-      const e = L.DomUtil.create('button', 'editkey', d);
-      e.type = 'button'; e.textContent = '✎ Edit key'; e.onclick = keyModal;
-    }
-    L.DomEvent.disableClickPropagation(d);
-    return d;
-  };
-  legend.addTo(m);
+  drawWho(state.trips.length);
 
   document.querySelectorAll('.tile-edit').forEach((b) => b.onclick = () => tripModal(state.trips.find((t) => t.id === b.dataset.edit)));
   const nt = $('#newTrip'); if (nt) nt.onclick = () => tripModal();
 }
 
-function keyModal() {
-  const rows = (state.groups || []).map((g) => ({ ...g }));
-  const m = modal(`<h2>Edit the map key</h2>
-    <p class="hint">Each trip picks one of these when you add or edit it, and its pins take the color. Removing a group leaves its trips “Not assigned”.</p>
+function peopleModal() {
+  const rows = (state.people || []).map((p) => ({ ...p }));
+  const m = modal(`<h2>Who can go on trips</h2>
+    <p class="hint">Each trip ticks who went. Add anyone (Travis, Meghan, a friend…). Removing a name takes it off every trip.</p>
     <div id="keyRows"></div>
-    <button type="button" id="addGroup" class="small" style="margin-top:8px">+ Add group</button>
-    <div class="error"></div><div class="btns"><button type="button" data-close>Cancel</button><button class="primary" id="saveKey">Save key</button></div>`);
+    <button type="button" id="addPerson" class="small" style="margin-top:8px">+ Add a person</button>
+    <div class="error"></div><div class="btns"><button type="button" data-close>Cancel</button><button class="primary" id="savePeople">Save</button></div>`);
   const box = $('#keyRows', m.el);
-  const used = (id) => state.trips.filter((t) => t.group === id).length;
+  const used = (id) => state.trips.filter((t) => (t.people || []).includes(id)).length;
   const draw = () => {
     box.innerHTML = '';
-    rows.forEach((g, i) => {
+    rows.forEach((p, i) => {
       const r = document.createElement('div');
       r.className = 'keyrow';
-      r.innerHTML = `<input type="color" value="${esc(g.color)}" aria-label="Color"><input type="text" value="${esc(g.name)}" maxlength="40" placeholder="Group name" aria-label="Name">
-        <button type="button" class="small danger" aria-label="Remove">✕</button>`;
-      const [c, n, x] = r.children;
-      c.oninput = () => { g.color = c.value; };
-      n.oninput = () => { g.name = n.value; };
+      r.innerHTML = `<input type="text" value="${esc(p.name)}" maxlength="40" placeholder="Name" aria-label="Name"><button type="button" class="small danger" aria-label="Remove">✕</button>`;
+      const [n, x] = r.children;
+      n.oninput = () => { p.name = n.value; };
       x.onclick = () => {
-        const k = g.id && used(g.id);
-        if (k && !confirm(`${k} trip${k > 1 ? 's use' : ' uses'} “${g.name}”. Remove it anyway? ${k > 1 ? 'They' : 'It'} will become “Not assigned”.`)) return;
+        const k = p.id && used(p.id);
+        if (k && !confirm(`${p.name} is on ${k} trip${k > 1 ? 's' : ''}. Remove anyway?`)) return;
         rows.splice(i, 1); draw();
       };
       box.appendChild(r);
     });
   };
   draw();
-  const palette = ['#e0701f', '#2f7f86', '#d1477a', '#3a86c8', '#7a4fb5', '#4f9a3f', '#d9a21b', '#8c6a4f', '#c4552d', '#4b5d8a'];
-  $('#addGroup', m.el).onclick = () => {
-    rows.push({ name: '', color: palette.find((p) => !rows.some((r) => r.color === p)) || '#888888' });
-    draw(); box.lastElementChild.querySelector('[type=text]').focus();
-  };
-  $('#saveKey', m.el).onclick = async () => {
-    const empty = rows.some((r) => !r.name.trim());
-    if (empty) { $('.error', m.el).textContent = 'Give every group a name (or remove it).'; return; }
-    try { await api('/api/groups', { json: { groups: rows }, method: 'PUT' }); m.close(); await refresh(); route(); toast('Key updated'); }
+  $('#addPerson', m.el).onclick = () => { rows.push({ name: '' }); draw(); box.lastElementChild.querySelector('input').focus(); };
+  $('#savePeople', m.el).onclick = async () => {
+    if (rows.some((r) => !r.name.trim())) { $('.error', m.el).textContent = 'Give everyone a name (or remove the empty line).'; return; }
+    try { await api('/api/people', { json: { people: rows }, method: 'PUT' }); m.close(); await refresh(); route(); toast('Names saved'); }
     catch (err) { $('.error', m.el).textContent = err.message; }
   };
 }
@@ -401,8 +386,8 @@ function tripModal(trip) {
       <div class="pickmap" id="destMap"></div>
       <div id="destPending"></div>
       <p class="hint">Search, or click the map. Pick the starting city or place — add more to include other countries.</p></div>
-    <label>Who went? <span class="hint">(sets the pin color on the map)</span>
-      <select name="group"><option value="">— Not assigned —</option>${(state.groups || []).map((g) => `<option value="${g.id}" ${trip?.group === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
+    <div class="who-pick"><div class="lbl">Who went?</div>
+      <div class="chips">${(state.people || []).map((p) => `<label class="whochk"><input type="checkbox" name="people" value="${esc(p.id)}"${(trip?.people || []).includes(p.id) ? ' checked' : ''}> ${esc(p.name)}</label>`).join('')}</div></div>
     <label>About this trip<textarea name="summary" placeholder="Tell the story of the trip…">${esc(trip?.summary)}</textarea></label>
     <div class="error"></div><div class="btns"><button type="button" data-close>Cancel</button><button class="primary">${trip ? 'Save' : 'Create trip'}</button></div></form>`);
   // one calendar: click the first day, then the last day (click one day twice for a single-day trip)
@@ -432,7 +417,7 @@ function tripModal(trip) {
   const chips = $('#destChips', m.el), found = $('#destResults', m.el), destQ = $('#destQ', m.el), pending = $('#destPending', m.el);
   const dm = L.map($('#destMap', m.el), { scrollWheelZoom: true, minZoom: 1.5 });
   L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(dm);
-  const dmarker = L.marker([0, 0], { icon: pinIcon(groupColor({ group: form.elements.group.value })) });
+  const dmarker = L.marker([0, 0], { icon: pinIcon() });
   const pts = dests.map((d) => { const c = state.geoCenters?.[destKey(d)]; return c && [c.lat, c.lng]; }).filter(Boolean);
   if (pts.length) dm.fitBounds(pts, { padding: [20, 20], maxZoom: 5 }); else dm.setView([25, 10], 1.5);
   setTimeout(() => dm.invalidateSize(), 60);
@@ -485,7 +470,8 @@ function tripModal(trip) {
 
   form.onsubmit = async (e) => {
     e.preventDefault();
-    const f = Object.fromEntries(new FormData(e.target));
+    const fd = new FormData(e.target), f = Object.fromEntries(fd);
+    f.people = fd.getAll('people');
     f.destinations = dests;
     try {
       const saved = trip ? await api(`/api/trips/${trip.id}`, { json: f, method: 'PUT' }) : await api('/api/trips', { json: f });

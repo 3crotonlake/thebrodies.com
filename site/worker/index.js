@@ -71,6 +71,7 @@ async function route(request, env, ctx) {
 
   if (method === 'PUT' && seg[0] === 'site' && !seg[1]) return putSite(env, body);
   if (method === 'PUT' && seg[0] === 'groups' && !seg[1]) return putGroups(env, body);
+  if (method === 'PUT' && seg[0] === 'people' && !seg[1]) return putPeople(env, body);
 
   if (seg[0] === 'areas') {
     if (method === 'PUT' && !seg[1]) return putAreas(env, ctx, body, canDeletePhotos);
@@ -142,6 +143,14 @@ async function getData(request, env) {
     return json({ locked: true, site: { title }, auth: authModes(env), loginEnabled: true }, 401);
   }
   const [site, trips, entries, geoCenters, admin] = await Promise.all([loadSite(env), loadTrips(env), loadEntries(env), loadMeta(env, 'geoCenters', {}), isAdmin(request, env)]);
+  // once: each trip's old group (Brodie Family, Evan & Caroline, …) becomes the people who went
+  if (!site.peopleMigrated) {
+    const fam = ['evan', 'caroline', 'charlotte', 'sophia', 'hunter'];
+    const map = { brodie: fam, 'evan-caroline': ['evan', 'caroline'], friends: ['evan', 'caroline', 'friends'], evan: ['evan'], caroline: ['caroline'] };
+    for (const t of trips) if (!Array.isArray(t.people)) { t.people = map[t.group] || []; await saveTrip(env, t); }
+    site.peopleMigrated = true;
+    await saveMeta(env, 'site', site);
+  }
   // the Movies & Shows card appears by itself once the Google Sheet address is set (it can be renamed or moved like any section)
   if (env.WATCHLIST_CSV && !site.areas.some((a) => a.type === 'watchlist') && !site.watchlistAdded) {
     site.areas.push({ id: 'movies', title: 'Movies & Shows', type: 'watchlist', itemLabel: 'Title' });
@@ -149,7 +158,7 @@ async function getData(request, env) {
     await saveMeta(env, 'site', site);
   }
   return json({
-    site, trips, entries, groups: site.groups, geoCenters, admin,
+    site, trips, entries, groups: site.groups, people: site.people, geoCenters, admin,
     loginEnabled: true, auth: authModes(env),
     photosReady: photosReady(env), resize: env.RESIZE === '1', gpClientId: env.GOOGLE_PHOTOS_CLIENT_ID || '',
   });
@@ -207,6 +216,27 @@ async function putGroups(env, body) {
   return json(next);
 }
 
+async function putPeople(env, body) {
+  const list = Array.isArray(body.people) ? body.people.slice(0, 40) : null;
+  if (!list) throw new HttpError(400, 'Invalid list.');
+  const site = await loadSite(env);
+  const known = new Set(site.people.map((p) => p.id));
+  const seen = new Set(), next = [];
+  for (const p of list) {
+    const name = str(p && p.name, 40);
+    if (!name) throw new HttpError(400, 'Every person needs a name.');
+    const id = known.has(p.id) && !seen.has(p.id) ? p.id : uuid().slice(0, 10);
+    seen.add(id);
+    next.push({ id, name });
+  }
+  site.people = next;
+  await saveMeta(env, 'site', site);
+  for (const t of await loadTrips(env)) {
+    if ((t.people || []).some((id) => !seen.has(id))) { t.people = t.people.filter((id) => seen.has(id)); await saveTrip(env, t); }
+  }
+  return json(next);
+}
+
 // ---------- map centres ----------
 async function rememberCenters(env, list) {
   const centers = await loadMeta(env, 'geoCenters', {});
@@ -233,6 +263,7 @@ function queueCenters(env, ctx, dests) {
 
 // ---------- trips ----------
 const groupId = (site, v) => (site.groups.some((g) => g.id === v) ? v : '');
+const peopleIds = (site, v) => (Array.isArray(v) ? [...new Set(v)].filter((id) => site.people.some((p) => p.id === id)) : []);
 
 async function createTrip(env, ctx, body) {
   const title = str(body.title, 160);
@@ -246,6 +277,7 @@ async function createTrip(env, ctx, body) {
     endDate: str(body.endDate, 10),
     destinations: cleanDestinations(body.destinations),
     group: groupId(site, body.group),
+    people: peopleIds(site, body.people),
     summary: str(body.summary),
     coverPhotoId: null,
     places: [],
@@ -270,6 +302,7 @@ async function updateTrip(env, ctx, id, b) {
     queueCenters(env, ctx, trip.destinations);
   }
   if (b.group !== undefined) trip.group = groupId(await loadSite(env), b.group);
+  if (b.people !== undefined) trip.people = peopleIds(await loadSite(env), b.people);
   if (b.summary !== undefined) trip.summary = str(b.summary);
   if (b.coverPhotoId !== undefined) {
     const next = trip.photos.some((p) => p.id === b.coverPhotoId) ? b.coverPhotoId : null;

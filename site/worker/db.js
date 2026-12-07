@@ -22,6 +22,11 @@ export const DEFAULT_SITE = {
     { id: 'evan', name: 'Evan', color: '#3a86c8' },
     { id: 'caroline', name: 'Caroline', color: '#d1477a' },
   ],
+  // who can be ticked as going on a trip (the map's "Who went" panel filters by these)
+  people: [
+    { id: 'evan', name: 'Evan' }, { id: 'caroline', name: 'Caroline' }, { id: 'charlotte', name: 'Charlotte' },
+    { id: 'sophia', name: 'Sophia' }, { id: 'hunter', name: 'Hunter' }, { id: 'friends', name: 'Friends' },
+  ],
 };
 
 let schemaReady = false;
