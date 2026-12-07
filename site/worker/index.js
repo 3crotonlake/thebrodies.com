@@ -1,6 +1,6 @@
 // The whole API. Cloudflare runs this for every request to /api/... (see functions/api/[[route]].js).
 import { HttpError, json, readJson, str, sleep, uuid, cropVal, rotVal } from './util.js';
-import { ensureSchema, loadMeta, saveMeta, loadSite, loadTrips, loadTrip, saveTrip, deleteTrip, loadEntries } from './db.js';
+import { DEFAULT_SITE, ensureSchema, loadMeta, saveMeta, loadSite, loadTrips, loadTrip, saveTrip, deleteTrip, loadEntries } from './db.js';
 import { putAreas, putAreaCover, createEntry, updateEntry, removeEntry, entryExtra, reorderEntries, addEntryPhoto, updateEntryPhoto, removeEntryPhoto } from './entries.js';
 import { authModes, isAdmin, passwordOk, sessionCookie, clearCookie, canView, sitePasswordOk, viewCookie, gateOn } from './auth.js';
 import { photosReady, validKey, destroyPhoto, uploadSmall, uploadMultipart, googlePhotosFetch } from './storage.js';
@@ -149,6 +149,15 @@ async function getData(request, env) {
     const map = { brodie: fam, 'evan-caroline': ['evan', 'caroline'], friends: ['evan', 'caroline'], evan: ['evan'], caroline: ['caroline'] };
     for (const t of trips) if (!Array.isArray(t.people)) { t.people = map[t.group] || []; await saveTrip(env, t); }
     site.peopleMigrated = true;
+    await saveMeta(env, 'site', site);
+  }
+  // once: the first list had "Friends"; swap it for the real names (keeps any names already added)
+  if (!site.peopleV2) {
+    const have = new Set(site.people.map((p) => p.id));
+    site.people = site.people.filter((p) => p.id !== 'friends');
+    for (const p of DEFAULT_SITE.people) if (!have.has(p.id)) site.people.push({ ...p });
+    for (const t of trips) if ((t.people || []).includes('friends')) { t.people = t.people.filter((id) => id !== 'friends'); await saveTrip(env, t); }
+    site.peopleV2 = true;
     await saveMeta(env, 'site', site);
   }
   // the Movies & Shows card appears by itself once the Google Sheet address is set (it can be renamed or moved like any section)
