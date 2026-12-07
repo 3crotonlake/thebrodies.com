@@ -1,0 +1,20 @@
+# Cloudflare reads this file when it deploys the site (and the local test server reads it too).
+# "name" must match the project name shown in the Cloudflare dashboard.
+name = "ember-casa"
+main = "worker/entry.js"
+compatibility_date = "2025-01-01"
+
+# The pages, scripts and styles in public/ are served directly; only /api/... runs our code.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# The database that holds your trips (Cloudflare: Storage & databases -> D1 -> ember-db). The id is not a secret.
+[[d1_databases]]
+binding = "DB"
+database_name = "ember-db"
+database_id = "68e54191-a655-489a-95fd-a46fb7c6ad62"
+
+# Secrets (Cloudinary keys, admin password, ...) are NOT stored here. Add them in the Cloudflare dashboard
+# under the project's Settings -> Variables and Secrets, as type "Secret". See SETUP.md.
