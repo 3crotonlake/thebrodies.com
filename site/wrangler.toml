@@ -14,7 +14,7 @@ run_worker_first = ["/api/*", "/images/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "brodies-db"
-database_id = "PASTE-YOUR-D1-DATABASE-ID-HERE"
+database_id = "870d6c83-8a0d-47a2-990d-9f9172e16a21"
 
 # Photos and videos: the same R2 bucket the old site used, so old photos keep working.
 [[r2_buckets]]
@@ -24,7 +24,7 @@ bucket_name = "thebrodies-images"
 # The OLD site's trips (read only, used once by the "Import old trips" button).
 [[kv_namespaces]]
 binding = "OLDKV"
-id = "PASTE-THEBRODIES-CONTENT-KV-ID-HERE"
+id = "8c3f418564ba4ea5b9f78ebc2cc20bd7"
 
 [vars]
 # "1" = use Cloudflare's picture resizing (/cdn-cgi/image/...). Needs Images > Transformations turned on for thebrodies.com.
