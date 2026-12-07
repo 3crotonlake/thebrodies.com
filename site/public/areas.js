@@ -513,6 +513,26 @@ function watchModal(it, defaultKind, onDone) {
   if (isNew) q.focus();
 }
 
+// a list grouped by year, each year a heading that folds (the choice is remembered in this browser)
+const wlOpenKey = 'wlOpenYears';
+const wlOpenGet = () => { try { return JSON.parse(localStorage.getItem(wlOpenKey) || '{}'); } catch { return {}; } };
+function yearGroupsHtml(items, list) {
+  if (!items.length) return '<div class="empty">Nothing here yet.</div>';
+  const now = new Date().getFullYear(), saved = wlOpenGet(), groups = new Map();
+  for (const it of items) { const y = it.year || 0; if (!groups.has(y)) groups.set(y, []); groups.get(y).push(it); }
+  return [...groups.entries()].sort((a, b) => (b[0] || -1) - (a[0] || -1)).map(([y, its]) => {
+    const key = list + '|' + y, open = key in saved ? saved[key] : y >= now - 1;
+    return `<details class="wl-yr" data-key="${key}"${open ? ' open' : ''}><summary>${y || 'Year unknown'} <span class="meta">${its.length}</span></summary>
+      <div class="wl-grid">${its.map(watchCard).join('')}</div></details>`;
+  }).join('');
+}
+function watchFolds(root) {
+  root.querySelectorAll('.wl-yr').forEach((d) => d.addEventListener('toggle', () => {
+    const o = wlOpenGet(); o[d.dataset.key] = d.open;
+    try { localStorage.setItem(wlOpenKey, JSON.stringify(o)); } catch {}
+  }));
+}
+
 async function renderWatchlist(area) {
   dropMap();
   const tab = /[?&]tab=series/.test(location.hash) ? 'series' : 'movie';
@@ -539,10 +559,11 @@ async function renderWatchlist(area) {
     </div>
     ${watching.length ? `<h2 class="wl-h">Watching <span class="meta">${watching.length}</span></h2>
     <div class="wl-grid" data-list="watching">${watching.map(watchCard).join('')}</div>` : ''}
+    <div class="wl-fold"><button type="button" class="small" data-fold="1">Open all years</button><button type="button" class="small" data-fold="0">Fold all years</button></div>
     <h2 class="wl-h">Want to see <span class="meta">${want.length}</span></h2>
-    <div class="wl-grid" data-list="want">${want.map(watchCard).join('') || '<div class="empty">Nothing here yet.</div>'}</div>
+    <div class="wl-list" data-list="want">${yearGroupsHtml(want, 'want')}</div>
     <h2 class="wl-h">Seen <span class="meta">${seen.length}</span></h2>
-    <div class="wl-grid" data-list="seen">${seen.map(watchCard).join('') || '<div class="empty">Nothing here yet.</div>'}</div>
+    <div class="wl-list" data-list="seen">${yearGroupsHtml(seen, 'seen')}</div>
     ${w.posters ? '<p class="meta wl-foot">Posters and details from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>' : ''}
   </div>`;
   const redraw = (saved, goneId) => {
@@ -568,13 +589,13 @@ async function renderWatchlist(area) {
       } catch (err) { toast(err.message); }
     }
   };
+  watchFolds($('#app'));
+  document.querySelectorAll('[data-fold]').forEach((b) => (b.onclick = () => document.querySelectorAll('.wl-yr').forEach((d) => { if (d.open !== (b.dataset.fold === '1')) d.open = b.dataset.fold === '1'; })));
   const sel = $('.wl-genre');
   if (sel) sel.onchange = () => {
-    const g = sel.value;
-    document.querySelectorAll('.wl-grid').forEach((grid) => {
-      const src = { want, seen, watching }[grid.dataset.list];
-      const shown = src.filter((i) => !g || i.genre === g);
-      grid.innerHTML = shown.map(watchCard).join('') || '<div class="empty">None in this genre.</div>';
-    });
+    const g = sel.value, f = (src) => src.filter((i) => !g || i.genre === g);
+    const wg = $('[data-list=watching]');
+    if (wg) wg.innerHTML = f(watching).map(watchCard).join('') || '<div class="empty">None in this genre.</div>';
+    for (const [k, src] of [['want', want], ['seen', seen]]) { const box = $(`[data-list=${k}]`); box.innerHTML = yearGroupsHtml(f(src), k); watchFolds(box); }
   };
 }

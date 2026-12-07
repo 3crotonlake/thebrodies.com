@@ -484,3 +484,10 @@ label.check input { width: auto; margin-top: 4px; }
 .wl-more { margin: 10px 0; border-top: 1px solid var(--line); padding-top: 8px; }
 .wl-more summary { cursor: pointer; font-weight: 500; margin-bottom: 8px; }
 .wl-row > span { flex: 1 1 120px; }
+.wl-fold { display: flex; gap: 6px; justify-content: flex-end; margin: 18px 0 -16px; }
+.wl-yr { margin: 4px 0; }
+.wl-yr > summary { cursor: pointer; list-style: none; font-weight: 600; font-size: 1.05rem; padding: 8px 0; border-bottom: 2px solid var(--line); display: flex; align-items: baseline; gap: 8px; }
+.wl-yr > summary::-webkit-details-marker { display: none; }
+.wl-yr > summary::before { content: '▸'; color: var(--accent); transition: transform .15s; display: inline-block; }
+.wl-yr[open] > summary::before { transform: rotate(90deg); }
+.wl-yr > .wl-grid { margin-bottom: 10px; }
