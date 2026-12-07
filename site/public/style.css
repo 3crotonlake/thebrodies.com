@@ -421,3 +421,9 @@ label.check input { width: auto; margin-top: 4px; }
 /* My Books: book-shaped cards (5 x 8) so the whole cover shows */
 .ecards-book { grid-template-columns: repeat(auto-fill, minmax(170px, 220px)); gap: 28px; }
 .ecards-book .ecard-img { aspect-ratio: 5 / 8; box-shadow: 0 6px 18px rgba(0,0,0,.18); border-radius: 3px; }
+
+/* A book's page: covers shown whole (book-shaped tiles), and text boxes grow to fit their words (no scrollbars) */
+.book-page .pgrid { --cols: 3; grid-auto-rows: minmax(calc((100cqw - 2 * var(--gap)) / 3 * 1.6 + var(--capH)), auto); }
+.book-page .tpic.zpic { --bs: contain; background-color: transparent; }
+.book-page .ttext-body { overflow: visible; font-size: 1.02rem; line-height: 1.65; }
+@media (max-width: 700px) { .book-page .pgrid { --cols: 1; grid-auto-rows: auto; } .book-page .ptile { grid-column: span 1 !important; grid-row: auto !important; } .book-page .ptile .tpic { flex: none; aspect-ratio: 5 / 8; } }

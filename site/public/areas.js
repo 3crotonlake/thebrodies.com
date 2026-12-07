@@ -295,7 +295,8 @@ function renderEntry(id) {
   if (area.type === 'long' || area.type === 'gallery') { location.hash = areaHref(area); return; }
   dropMap();
   const blk = entryBlock(entry);
-  $('#app').innerHTML = `<div class="wrap">
+  const book = /^book$/i.test(area.itemLabel || '');
+  $('#app').innerHTML = `<div class="wrap${book ? ' book-page' : ''}">
     <a class="back" href="${areaHref(area)}">← ${esc(area.title)}</a>
     <h1 class="place-title" style="margin-top:14px">${esc(entry.title)}</h1>
     ${blk.html}</div>`;
