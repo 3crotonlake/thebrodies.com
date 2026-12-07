@@ -397,7 +397,7 @@ function watchCard(it) {
       <div class="wl-t">${title}${it.stars ? ` <span class="wl-stars" title="${it.stars} of 5">${starText(it.stars)}</span>` : ''}</div>
       ${bits ? `<div class="wl-m">${esc(bits)}</div>` : ''}
       ${it.where || scores ? `<div class="wl-m">${it.where ? `<span class="wl-where">${esc(it.where)}</span>` : ''}${scores ? `<span class="wl-scores">${esc(scores)}</span>` : ''}</div>` : ''}
-      ${it.notes || it.who ? `<div class="wl-notes">${it.who ? `<b>${esc(it.who)}</b>${it.notes ? ' – ' : ''}` : ''}${esc(it.notes || '')}</div>` : ''}
+      ${it.notes ? `<div class="wl-notes">(${esc(it.notes)})</div>` : ''}
     </div>
     ${ad ? `<div class="wl-ed">${it.seen ? '<button type="button" class="small" data-wl-seen title="Move back to Want to see">Not seen</button>' : '<button type="button" class="small" data-wl-seen title="Mark as seen">✓ Seen</button>'}<button type="button" class="small" data-wl-edit>Edit</button></div>` : ''}
   </div>`;
