@@ -518,10 +518,10 @@ const wlOpenKey = 'wlOpenYears';
 const wlOpenGet = () => { try { return JSON.parse(localStorage.getItem(wlOpenKey) || '{}'); } catch { return {}; } };
 function yearGroupsHtml(items, list) {
   if (!items.length) return '<div class="empty">Nothing here yet.</div>';
-  const now = new Date().getFullYear(), saved = wlOpenGet(), groups = new Map();
+  const saved = wlOpenGet(), groups = new Map();
   for (const it of items) { const y = it.year || 0; if (!groups.has(y)) groups.set(y, []); groups.get(y).push(it); }
   return [...groups.entries()].sort((a, b) => (b[0] || -1) - (a[0] || -1)).map(([y, its]) => {
-    const key = list + '|' + y, open = key in saved ? saved[key] : y >= now - 1;
+    const key = list + '|' + y, open = key in saved ? saved[key] : true;
     return `<details class="wl-yr" data-key="${key}"${open ? ' open' : ''}><summary>${y || 'Year unknown'} <span class="meta">${its.length}</span></summary>
       <div class="wl-grid">${its.map(watchCard).join('')}</div></details>`;
   }).join('');
