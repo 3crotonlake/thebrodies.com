@@ -399,7 +399,7 @@ function watchCard(it) {
       ${it.where || scores ? `<div class="wl-m">${it.where ? `<span class="wl-where">${esc(it.where)}</span>` : ''}${scores ? `<span class="wl-scores">${esc(scores)}</span>` : ''}</div>` : ''}
       ${it.notes || it.who ? `<div class="wl-notes">${it.who ? `<b>${esc(it.who)}</b>${it.notes ? ' – ' : ''}` : ''}${esc(it.notes || '')}</div>` : ''}
     </div>
-    ${ad ? `<div class="wl-ed">${it.seen ? '' : '<button type="button" class="small" data-wl-seen title="Mark as seen">✓ Seen</button>'}<button type="button" class="small" data-wl-edit>Edit</button></div>` : ''}
+    ${ad ? `<div class="wl-ed">${it.seen ? '<button type="button" class="small" data-wl-seen title="Move back to Want to see">Not seen</button>' : '<button type="button" class="small" data-wl-seen title="Mark as seen">✓ Seen</button>'}<button type="button" class="small" data-wl-edit>Edit</button></div>` : ''}
   </div>`;
 }
 
@@ -418,29 +418,30 @@ function watchModal(it, defaultKind, onDone) {
     ${isNew ? '' : '<button type="button" class="small wl-refind">Look it up again (fix the poster or details)</button>'}
     <form class="wl-form">
       <div class="wl-head"><div class="wl-pv">${it.poster ? `<img src="${esc(it.poster)}" alt="">` : ''}</div><div class="wl-ov meta">${v('overview')}</div></div>
-      <label>Title<input name="title" required maxlength="200" value="${v('title')}"></label>
-      <div class="wl-row">
-        <label>Type<select name="kind"><option value="movie"${it.kind === 'movie' ? ' selected' : ''}>Movie</option><option value="series"${it.kind === 'series' ? ' selected' : ''}>Series</option></select></label>
-        <label>Year<input name="year" inputmode="numeric" maxlength="4" value="${v('year')}"></label>
-        <label>Genre<input name="genre" list="wlGenres" maxlength="60" value="${v('genre')}"></label>
-      </div>
-      <datalist id="wlGenres">${genres.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
-      <div class="wl-row wl-series">
-        <label>Seasons<input name="seasons" inputmode="numeric" value="${v('seasons')}"></label>
-        <label>Seasons we’ve seen<input name="seasonsSeen" inputmode="numeric" value="${it.seasonsSeen || ''}"></label>
-      </div>
-      <div class="wl-row">
-        <label>Where to watch<input name="where" maxlength="80" value="${v('where')}" placeholder="Netflix, Prime Video…"></label>
-        <label>Who wants it<input name="who" maxlength="80" value="${v('who')}" placeholder="Evan, Caroline, Both"></label>
-      </div>
-      <div class="wl-row">
-        <label>RT %<input name="rt" inputmode="numeric" value="${v('rt')}"></label>
-        <label>IMDb<input name="imdb" inputmode="decimal" value="${v('imdb')}"></label>
-        <label>TMDB score<input name="score" inputmode="decimal" value="${v('score')}"></label>
-      </div>
       <label class="check"><input type="checkbox" name="seen"${it.seen ? ' checked' : ''}> We’ve seen it</label>
+      <div class="wl-row wl-series"><label>Seasons we’ve seen<input name="seasonsSeen" inputmode="numeric" value="${it.seasonsSeen || ''}"></label><span></span></div>
       <div class="wl-rate"><span>Our rating</span> ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}">★</button>`).join('')} <button type="button" class="small" data-n="0">clear</button></div>
-      <label>Notes<textarea name="notes" maxlength="1000">${v('notes')}</textarea></label>
+      <div class="wl-who"><span>Who wants it</span> ${['Evan', 'Caroline', 'Both'].map((w) => `<button type="button" class="small" data-who="${w}">${w}</button>`).join('')}</div>
+      <label>Note <span class="hint">(how we heard about it, or anything else)</span><textarea name="notes" maxlength="1000" placeholder="e.g. Tia and Bryan loved it">${v('notes')}</textarea></label>
+      <details class="wl-more"${isNew ? '' : ''}><summary>More details <span class="hint">(filled in for you)</span></summary>
+        <label>Title<input name="title" maxlength="200" value="${v('title')}"></label>
+        <div class="wl-row">
+          <label>Type<select name="kind"><option value="movie"${it.kind === 'movie' ? ' selected' : ''}>Movie</option><option value="series"${it.kind === 'series' ? ' selected' : ''}>Series</option></select></label>
+          <label>Year<input name="year" inputmode="numeric" maxlength="4" value="${v('year')}"></label>
+          <label>Genre<input name="genre" list="wlGenres" maxlength="60" value="${v('genre')}"></label>
+        </div>
+        <datalist id="wlGenres">${genres.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+        <div class="wl-row">
+          <label>Where to watch<input name="where" maxlength="80" value="${v('where')}"></label>
+          <label class="wl-series">Seasons<input name="seasons" inputmode="numeric" value="${v('seasons')}"></label>
+        </div>
+        <div class="wl-row">
+          <label>RT %<input name="rt" inputmode="numeric" value="${v('rt')}"></label>
+          <label>IMDb<input name="imdb" inputmode="decimal" value="${v('imdb')}"></label>
+          <label>TMDB score<input name="score" inputmode="decimal" value="${v('score')}"></label>
+        </div>
+        <input type="hidden" name="who" value="${v('who')}">
+      </details>
       <div class="error"></div>
       <div class="btns">${isNew ? '' : '<button type="button" class="danger wl-del">Delete</button>'}<button type="button" data-close>Cancel</button><button class="primary">${isNew ? 'Add' : 'Save'}</button></div>
     </form>`);
@@ -449,7 +450,10 @@ function watchModal(it, defaultKind, onDone) {
   const paintStars = () => el.querySelectorAll('.wl-rate [data-n]').forEach((b) => b.classList.toggle('on', +b.dataset.n > 0 && +b.dataset.n <= stars));
   el.querySelectorAll('.wl-rate [data-n]').forEach((b) => (b.onclick = () => { stars = +b.dataset.n; paintStars(); }));
   paintStars();
-  const showSeries = () => { $('.wl-series', el).hidden = form.kind.value !== 'series'; };
+  const showSeries = () => el.querySelectorAll('.wl-series').forEach((x) => (x.hidden = form.kind.value !== 'series'));
+  const paintWho = () => el.querySelectorAll('[data-who]').forEach((b) => b.classList.toggle('on', b.dataset.who === form.who.value));
+  el.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { form.who.value = form.who.value === b.dataset.who ? '' : b.dataset.who; paintWho(); }));
+  paintWho();
   form.kind.onchange = showSeries; showSeries();
   const refind = $('.wl-refind', el);
   if (refind) refind.onclick = () => { $('.wl-find', el).hidden = false; refind.hidden = true; const q = $('.wl-q', el); q.value = it.title; q.focus(); search(); };
@@ -486,12 +490,13 @@ function watchModal(it, defaultKind, onDone) {
     $('.wl-pv', el).innerHTML = d.posterPath ? `<img src="https://image.tmdb.org/t/p/w342${esc(d.posterPath)}" alt="">` : '';
     $('.wl-ov', el).textContent = extra.overview;
     box.innerHTML = ''; $('.wl-find', el).hidden = true; if (refind) refind.hidden = false;
-    form.title.focus();
+    $('[name=seen]', form).focus();
   }
 
   form.onsubmit = async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(form));
+    if (!f.title.trim()) { $('.error', el).textContent = 'Look up a title first (or type one under More details).'; return; }
     const body = { ...f, seen: !!f.seen, stars, ...extra };
     if (body.kind !== 'series') { body.seasons = ''; body.seasonsSeen = ''; }
     try {
@@ -517,8 +522,10 @@ async function renderWatchlist(area) {
   const ad = state.admin;
   const list = w.items.filter((i) => i.kind === tab);
   const watching = tab === 'series' ? list.filter((i) => !i.seen && i.seasonsSeen > 0) : [];
-  const want = list.filter((i) => !i.seen && !watching.includes(i)).sort((a, b) => (b.added || 0) - (a.added || 0));
-  const seen = list.filter((i) => i.seen).sort((a, b) => (b.stars - a.stars) || (b.year || 0) - (a.year || 0));
+  const byYear = (a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title);
+  watching.sort(byYear);
+  const want = list.filter((i) => !i.seen && !watching.includes(i)).sort(byYear);
+  const seen = list.filter((i) => i.seen).sort(byYear);
   const genres = [...new Set(list.map((i) => i.genre).filter(Boolean))].sort();
   const n = (k) => w.items.filter((i) => i.kind === k).length;
   $('#app').innerHTML = `<div class="wrap watchlist">
@@ -554,10 +561,10 @@ async function renderWatchlist(area) {
     if (e.target.closest('[data-wl-edit]')) watchModal(it, tab, redraw);
     else if (e.target.closest('[data-wl-seen]')) {
       try {
-        const body = { seen: true };
-        if (it.kind === 'series' && it.seasons) body.seasonsSeen = it.seasons;
+        const body = { seen: !it.seen };
+        if (!it.seen && it.kind === 'series' && it.seasons) body.seasonsSeen = it.seasons;
         redraw(await api('/api/watchlist/' + it.id, { method: 'PUT', json: body }));
-        toast(`“${it.title}” moved to Seen. Click Edit to give it stars.`);
+        toast(it.seen ? `“${it.title}” moved back to Want to see.` : `“${it.title}” moved to Seen. Click Edit to give it stars.`);
       } catch (err) { toast(err.message); }
     }
   };

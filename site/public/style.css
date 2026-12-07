@@ -478,3 +478,9 @@ label.check input { width: auto; margin-top: 4px; }
 .wl-rate [data-n]:not(.small) { border: none; background: none; font-size: 1.6rem; line-height: 1; padding: 0 2px; color: var(--line); cursor: pointer; }
 .wl-rate [data-n].on { color: #c9a84c; }
 .wl-rate .small { margin-left: 8px; }
+.wl-who { display: flex; align-items: center; gap: 6px; margin: 4px 0 10px; }
+.wl-who span { margin-right: 6px; }
+.wl-who .on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.wl-more { margin: 10px 0; border-top: 1px solid var(--line); padding-top: 8px; }
+.wl-more summary { cursor: pointer; font-weight: 500; margin-bottom: 8px; }
+.wl-row > span { flex: 1 1 120px; }
