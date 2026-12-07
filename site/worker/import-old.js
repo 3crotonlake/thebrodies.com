@@ -10,7 +10,7 @@
 // New trip:  each old section becomes a place (with a pin found by looking its name up on OpenStreetMap),
 //            each subsection becomes a titled part of that place's photo arrangement.
 import { HttpError, json, str, uuid, sleep } from './util.js';
-import { loadSite, saveMeta, loadTrip, saveTrip, loadEntries, saveEntry, loadMeta } from './db.js';
+import { loadSite, saveMeta, loadTrip, loadTrips, saveTrip, loadEntries, saveEntry, loadMeta } from './db.js';
 import { validKey, newKey, imageSize } from './storage.js';
 import { cleanLayout } from './layout.js';
 import { cleanDestinations, normCountry, destSearch, learnCenters } from './geo.js';
@@ -34,6 +34,8 @@ export async function importOld(request, env, url, what) {
   }
   if (request.method === 'POST' && what === 'trip') return json(await importTrip(env, kv, str(url.searchParams.get('slug'), 120), url.searchParams.get('force') === '1'));
   if (request.method === 'POST' && what === 'cocktails') return json(await importCocktails(env, kv));
+  if (request.method === 'GET' && what === 'pinless') return json(await pinless(env));
+  if (request.method === 'POST' && what === 'fix-pins') return json(await fixPins(env, str(url.searchParams.get('id'), 80)));
   throw new HttpError(404, 'Not found.');
 }
 
@@ -178,4 +180,49 @@ async function importCocktails(env, kv) {
     added++;
   }
   return { added, total: slugs.length };
+}
+
+// ---------- places that came across without a map pin ----------
+const noPin = (pl) => !pl.lat && !pl.lng;
+
+async function pinless(env) {
+  return (await loadTrips(env)).filter((t) => t.places.some(noPin)).map((t) => ({ id: t.id, title: t.title, missing: t.places.filter(noPin).length }));
+}
+
+// Candidate searches for a descriptive name like "Day 1 — Bangkok" or "Bryce Canyon & Mystic Hot Springs":
+// the whole name, then each piece split at — – - & , / + and "and", without words like "Day 3".
+function namePieces(name) {
+  const clean = (t) => t.replace(/\bday\s*\d+\b/ig, '').replace(/[“”"'’!?.…()]/g, ' ').replace(/\s+/g, ' ').trim();
+  const out = [clean(name)];
+  for (const part of name.split(/\s[—–-]\s|—|–|&|,|\/|\+|\band\b/i)) { const c = clean(part); if (c.length > 2) out.push(c); }
+  return [...new Set(out)].filter(Boolean).slice(0, 5);
+}
+
+async function fixPins(env, id) {
+  const trip = await loadTrip(env, id);
+  if (!trip) throw new HttpError(404, 'Trip not found.');
+  const countries = [...new Set([...trip.places.filter((p) => !noPin(p)).map((p) => p.country), ...(trip.destinations || []).map((d) => d.country)].filter((c) => c && c !== 'Multiple'))];
+  const fixed = [], guessed = [];
+  for (const [i, pl] of trip.places.entries()) {
+    if (!noPin(pl)) continue;
+    let hit = null, broad = null; // a city or town beats a whole country ("Switzerland — Lausanne" -> Lausanne)
+    for (const piece of namePieces(pl.name)) {
+      for (const q of [...countries.map((c) => `${piece}, ${c}`), piece]) {
+        try {
+          const r = await destSearch(q); await sleep(1100);
+          const ok = r.find((h) => !countries.length || countries.includes(h.country));
+          if (ok && ok.level !== 'country') { hit = ok; break; }
+          if (ok && !broad) broad = ok;
+        } catch { await sleep(1100); }
+      }
+      if (hit) break;
+    }
+    hit = hit || broad;
+    if (hit) { Object.assign(pl, { lat: hit.lat, lng: hit.lng, country: hit.country, state: hit.state || '' }); fixed.push(pl.name); continue; }
+    // last resort: next to the nearest place in the trip that has a pin (the one before it, else after it)
+    const near = [...trip.places.slice(0, i).reverse(), ...trip.places.slice(i + 1)].find((p) => !noPin(p));
+    if (near) { Object.assign(pl, { lat: near.lat + 0.02, lng: near.lng + 0.02, country: near.country, state: near.state || '' }); guessed.push(pl.name); }
+  }
+  await saveTrip(env, trip);
+  return { title: trip.title, fixed, guessed, still: trip.places.filter(noPin).map((p) => p.name) };
 }

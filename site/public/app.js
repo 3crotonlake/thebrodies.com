@@ -1955,9 +1955,26 @@ async function importOldModal() {
     <div class="imp-list">${info.trips.map((t) => `<label class="imp-row"><input type="checkbox" value="${esc(t.slug)}" ${t.done ? '' : 'checked'}> ${esc(t.name)} ${t.done ? '<span class="meta">(already here)</span>' : ''}</label>`).join('')}</div>
     <label class="imp-row"><input type="checkbox" id="impCocktails" checked> Cocktails (${info.cocktails})</label>
     <pre class="imp-log" id="impLog" hidden></pre>
-    <div class="btns"><button type="button" data-close>Close</button><button type="button" class="primary" id="impGo">Import</button></div>`);
+    <div class="btns"><button type="button" data-close>Close</button><button type="button" id="impPins" title="Find map pins for places that came across without one">Fix missing map pins</button><button type="button" class="primary" id="impGo">Import</button></div>`);
   const log = m.el.querySelector('#impLog');
   const say = (line) => { log.hidden = false; log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; };
+  m.el.querySelector('#impPins').onclick = async (e) => {
+    e.target.disabled = true;
+    let list = [];
+    try { list = await api('/api/import-old/pinless'); } catch (err) { return say('✗ ' + err.message); }
+    if (!list.length) say('Every place already has a map pin.');
+    for (const t of list) {
+      say(`… ${t.title} (${t.missing} without a pin)`);
+      try {
+        const r = await api(`/api/import-old/fix-pins?id=${encodeURIComponent(t.id)}`, { method: 'POST', json: {} });
+        r.fixed.forEach((n) => say('   ✓ found ' + n));
+        r.guessed.forEach((n) => say('   ~ placed next to the trip’s other stops: ' + n));
+        r.still.forEach((n) => say('   ✗ still no pin: ' + n + ' (set it in Edit place)'));
+      } catch (err) { say(`✗ ${t.title}: ${err.message}`); }
+    }
+    say('Done.');
+    await refresh(); route();
+  };
   m.el.querySelector('#impGo').onclick = async (e) => {
     e.target.disabled = true;
     const picked = [...m.el.querySelectorAll('.imp-list input:checked')].map((i) => i.value);
