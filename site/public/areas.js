@@ -88,7 +88,7 @@ function renderLanding() {
 function areasModal() {
   const original = areaList();
   const rows = original.map((a) => ({ ...a }));
-  const kind = { travel: 'Trips and the map', watchlist: 'Our watchlist (from the Google Sheet)', pages: 'A card for each, with its own page', long: 'One long page', gallery: 'Photos added straight to the page' };
+  const kind = { travel: 'Trips and the map', watchlist: 'Our movies & series watchlist', pages: 'A card for each, with its own page', long: 'One long page', gallery: 'Photos added straight to the page' };
   const m = modal(`<h2>Sections of the site</h2>
     <p class="hint">These are the cards on the front page. Rename them, put them in a new order, or add another.</p>
     <div id="arows"></div>
@@ -377,37 +377,147 @@ function extraBlock(trip, ex) {
 }
 
 
-// ---------- Movies & Shows (the watchlist Google Sheet) ----------
+// ---------- Movies & Shows (the watchlist, kept on the site; titles looked up on TMDB) ----------
 async function loadWatch() {
-  try { const r = await fetch('/api/watchlist'); if (r.ok) state.watch = await r.json(); } catch {}
+  try { const r = await fetch('/api/watchlist', { cache: 'no-store' }); if (r.ok) state.watch = await r.json(); } catch {}
   return state.watch;
 }
 const starText = (n) => (n ? '★'.repeat(n) + '<span class="wl-off">' + '★'.repeat(5 - n) + '</span>' : '');
 function watchCard(it) {
-  const bits = [it.year, it.genre].filter(Boolean).join(' · ');
-  const seasons = it.kind === 'series' && it.seasons ? `${it.seasonsSeen ? `Seen ${it.seasonsSeen} of ${it.seasons}` : `${it.seasons}`} season${it.seasons === 1 ? '' : 's'}` : '';
-  const scores = [it.rt ? `RT ${it.rt}%` : '', it.imdb ? `IMDb ${it.imdb}` : ''].filter(Boolean).join(' · ');
-  const img = it.poster ? `<img src="${esc(it.poster)}" alt="" loading="lazy">` : `<div class="wl-noposter">${esc(it.title)}</div>`;
-  return `<div class="wl-card">
-    ${it.tmdb ? `<a class="wl-poster" href="${esc(it.tmdb)}" target="_blank" rel="noopener" title="More about ${esc(it.title)}">${img}</a>` : `<div class="wl-poster">${img}</div>`}
-    <div class="wl-t">${esc(it.title)}</div>
-    ${bits ? `<div class="wl-m">${esc(bits)}</div>` : ''}
-    ${it.stars ? `<div class="wl-stars" title="${it.stars} of 5">${starText(it.stars)}</div>` : ''}
-    ${seasons ? `<div class="wl-m">${esc(seasons)}</div>` : ''}
-    ${it.where ? `<div class="wl-where">${esc(it.where)}</div>` : ''}
-    ${scores ? `<div class="wl-m wl-scores">${esc(scores)}</div>` : ''}
-    ${it.notes ? `<div class="wl-notes">${esc(it.notes)}</div>` : ''}
+  const seasons = it.kind === 'series' && it.seasons ? `${it.seasonsSeen ? `seen ${it.seasonsSeen} of ${it.seasons}` : `${it.seasons}`} season${it.seasons === 1 ? '' : 's'}` : '';
+  const bits = [it.year, it.genre, seasons].filter(Boolean).join(' · ');
+  const scores = [it.rt ? `RT ${it.rt}%` : '', it.imdb ? `IMDb ${it.imdb}` : '', it.score ? `TMDB ${it.score}` : ''].filter(Boolean).join(' · ');
+  const small = it.poster ? it.poster.replace('/w342/', '/w154/') : '';
+  const img = small ? `<img src="${esc(small)}" alt="" loading="lazy">` : '<span class="wl-noposter"></span>';
+  const ad = state.admin;
+  const title = it.tmdb ? `<a href="${esc(it.tmdb)}" target="_blank" rel="noopener">${esc(it.title)}</a>` : esc(it.title);
+  return `<div class="wl-card" data-id="${esc(it.id)}"${it.overview ? ` title="${esc(it.overview)}"` : ''}>
+    <div class="wl-poster">${img}</div>
+    <div class="wl-body">
+      <div class="wl-t">${title}${it.stars ? ` <span class="wl-stars" title="${it.stars} of 5">${starText(it.stars)}</span>` : ''}</div>
+      ${bits ? `<div class="wl-m">${esc(bits)}</div>` : ''}
+      ${it.where || scores ? `<div class="wl-m">${it.where ? `<span class="wl-where">${esc(it.where)}</span>` : ''}${scores ? `<span class="wl-scores">${esc(scores)}</span>` : ''}</div>` : ''}
+      ${it.notes || it.who ? `<div class="wl-notes">${it.who ? `<b>${esc(it.who)}</b>${it.notes ? ' – ' : ''}` : ''}${esc(it.notes || '')}</div>` : ''}
+    </div>
+    ${ad ? `<div class="wl-ed">${it.seen ? '' : '<button type="button" class="small" data-wl-seen title="Mark as seen">✓ Seen</button>'}<button type="button" class="small" data-wl-edit>Edit</button></div>` : ''}
   </div>`;
 }
+
+// Add or edit a title. Typing in the search box looks the title up on TMDB; picking one fills in the poster,
+// year, genre, score, seasons and where to stream it.
+function watchModal(it, defaultKind, onDone) {
+  const isNew = !it;
+  it = it || { kind: defaultKind || 'movie', seen: false, stars: 0, seasonsSeen: 0 };
+  const genres = [...new Set([...(state.watch ? state.watch.items.map((i) => i.genre) : []), 'Action', 'Adventure', 'Animation', 'Comedy', 'Crime', 'Documentary', 'Drama', 'Family', 'Fantasy', 'History', 'Horror', 'Music', 'Mystery', 'Romance', 'Science Fiction', 'Thriller', 'War', 'Western'].filter(Boolean))].sort();
+  const v = (k) => esc(it[k] ?? '');
+  const m = modal(`<h2>${isNew ? 'Add a title' : 'Edit “' + esc(it.title) + '”'}</h2>
+    <div class="wl-find"${isNew ? '' : ' hidden'}>
+      <label>Look up a title<input type="search" class="wl-q" placeholder="Start typing a movie or series…" autocomplete="off"></label>
+      <div class="wl-results"></div>
+    </div>
+    ${isNew ? '' : '<button type="button" class="small wl-refind">Look it up again (fix the poster or details)</button>'}
+    <form class="wl-form">
+      <div class="wl-head"><div class="wl-pv">${it.poster ? `<img src="${esc(it.poster)}" alt="">` : ''}</div><div class="wl-ov meta">${v('overview')}</div></div>
+      <label>Title<input name="title" required maxlength="200" value="${v('title')}"></label>
+      <div class="wl-row">
+        <label>Type<select name="kind"><option value="movie"${it.kind === 'movie' ? ' selected' : ''}>Movie</option><option value="series"${it.kind === 'series' ? ' selected' : ''}>Series</option></select></label>
+        <label>Year<input name="year" inputmode="numeric" maxlength="4" value="${v('year')}"></label>
+        <label>Genre<input name="genre" list="wlGenres" maxlength="60" value="${v('genre')}"></label>
+      </div>
+      <datalist id="wlGenres">${genres.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+      <div class="wl-row wl-series">
+        <label>Seasons<input name="seasons" inputmode="numeric" value="${v('seasons')}"></label>
+        <label>Seasons we’ve seen<input name="seasonsSeen" inputmode="numeric" value="${it.seasonsSeen || ''}"></label>
+      </div>
+      <div class="wl-row">
+        <label>Where to watch<input name="where" maxlength="80" value="${v('where')}" placeholder="Netflix, Prime Video…"></label>
+        <label>Who wants it<input name="who" maxlength="80" value="${v('who')}" placeholder="Evan, Caroline, Both"></label>
+      </div>
+      <div class="wl-row">
+        <label>RT %<input name="rt" inputmode="numeric" value="${v('rt')}"></label>
+        <label>IMDb<input name="imdb" inputmode="decimal" value="${v('imdb')}"></label>
+        <label>TMDB score<input name="score" inputmode="decimal" value="${v('score')}"></label>
+      </div>
+      <label class="check"><input type="checkbox" name="seen"${it.seen ? ' checked' : ''}> We’ve seen it</label>
+      <div class="wl-rate"><span>Our rating</span> ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}">★</button>`).join('')} <button type="button" class="small" data-n="0">clear</button></div>
+      <label>Notes<textarea name="notes" maxlength="1000">${v('notes')}</textarea></label>
+      <div class="error"></div>
+      <div class="btns">${isNew ? '' : '<button type="button" class="danger wl-del">Delete</button>'}<button type="button" data-close>Cancel</button><button class="primary">${isNew ? 'Add' : 'Save'}</button></div>
+    </form>`);
+  const el = m.el, form = $('.wl-form', el), extra = { tmdbId: it.tmdbId || null, posterPath: it.posterPath || '', overview: it.overview || '' };
+  let stars = it.stars || 0;
+  const paintStars = () => el.querySelectorAll('.wl-rate [data-n]').forEach((b) => b.classList.toggle('on', +b.dataset.n > 0 && +b.dataset.n <= stars));
+  el.querySelectorAll('.wl-rate [data-n]').forEach((b) => (b.onclick = () => { stars = +b.dataset.n; paintStars(); }));
+  paintStars();
+  const showSeries = () => { $('.wl-series', el).hidden = form.kind.value !== 'series'; };
+  form.kind.onchange = showSeries; showSeries();
+  const refind = $('.wl-refind', el);
+  if (refind) refind.onclick = () => { $('.wl-find', el).hidden = false; refind.hidden = true; const q = $('.wl-q', el); q.value = it.title; q.focus(); search(); };
+
+  // live search
+  const q = $('.wl-q', el), box = $('.wl-results', el);
+  let timer, seq = 0;
+  async function search() {
+    const text = q.value.trim(), mine = ++seq;
+    if (text.length < 2) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="meta">Looking…</div>';
+    try {
+      const res = await api('/api/watchlist/search?q=' + encodeURIComponent(text));
+      if (mine !== seq) return;
+      box.innerHTML = res.length ? res.map((r, i) => `<button type="button" class="wl-hit" data-i="${i}">
+          ${r.poster ? `<img src="${esc(r.poster)}" alt="">` : '<span class="wl-nop"></span>'}
+          <span><b>${esc(r.title)}</b><br><span class="meta">${[r.kind === 'series' ? 'Series' : 'Movie', r.year, r.genre, r.score ? 'TMDB ' + r.score : ''].filter(Boolean).map(esc).join(' · ')}</span></span>
+        </button>`).join('') : '<div class="meta">No matches. You can still fill in the details below.</div>';
+      box.querySelectorAll('.wl-hit').forEach((b) => (b.onclick = () => pick(res[+b.dataset.i])));
+    } catch (err) { if (mine === seq) box.innerHTML = `<div class="error">${esc(err.message)}</div>`; }
+  }
+  q.oninput = () => { clearTimeout(timer); timer = setTimeout(search, 350); };
+  async function pick(r) {
+    box.innerHTML = '<div class="meta">Getting the details…</div>';
+    let d = r;
+    try { d = await api(`/api/watchlist/details?kind=${r.kind}&id=${r.tmdbId}`); } catch {}
+    const set = (k, val) => { if (val != null && val !== '') form[k].value = val; };
+    form.title.value = d.title || r.title;
+    form.kind.value = d.kind || r.kind; showSeries();
+    set('year', d.year); set('genre', d.genre); set('score', d.score);
+    if (d.kind === 'series') set('seasons', d.seasons);
+    if (!form.where.value) set('where', d.where);
+    extra.tmdbId = d.tmdbId; extra.posterPath = d.posterPath || ''; extra.overview = d.overview || '';
+    $('.wl-pv', el).innerHTML = d.posterPath ? `<img src="https://image.tmdb.org/t/p/w342${esc(d.posterPath)}" alt="">` : '';
+    $('.wl-ov', el).textContent = extra.overview;
+    box.innerHTML = ''; $('.wl-find', el).hidden = true; if (refind) refind.hidden = false;
+    form.title.focus();
+  }
+
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(form));
+    const body = { ...f, seen: !!f.seen, stars, ...extra };
+    if (body.kind !== 'series') { body.seasons = ''; body.seasonsSeen = ''; }
+    try {
+      const saved = await api(isNew ? '/api/watchlist' : '/api/watchlist/' + it.id, { method: isNew ? 'POST' : 'PUT', json: body });
+      m.close(); onDone(saved);
+    } catch (err) { $('.error', el).textContent = err.message; }
+  };
+  const del = $('.wl-del', el);
+  if (del) del.onclick = async () => {
+    if (!confirmDel()) return;
+    try { await api('/api/watchlist/' + it.id, { method: 'DELETE' }); m.close(); onDone(null, it.id); } catch (err) { $('.error', el).textContent = err.message; }
+  };
+  function confirmDel() { return del.dataset.sure ? true : ((del.dataset.sure = '1'), (del.textContent = 'Really delete?'), false); }
+  if (isNew) q.focus();
+}
+
 async function renderWatchlist(area) {
   dropMap();
   const tab = /[?&]tab=series/.test(location.hash) ? 'series' : 'movie';
   $('#app').innerHTML = `<div class="wrap"><a class="back" href="#/">← Home</a><h1 class="place-title" style="margin-top:14px">${esc(area.title)}</h1><div class="empty">Loading…</div></div>`;
   const w = state.watch || (await loadWatch());
-  if (!w || !w.ready) { $('#app .empty').textContent = (w && w.error) || 'The watchlist isn’t connected yet.'; return; }
+  if (!w || !w.ready) { $('#app .empty').textContent = (w && w.error) || 'The watchlist couldn’t be loaded.'; return; }
+  const ad = state.admin;
   const list = w.items.filter((i) => i.kind === tab);
   const watching = tab === 'series' ? list.filter((i) => !i.seen && i.seasonsSeen > 0) : [];
-  const want = list.filter((i) => !i.seen && !watching.includes(i)).sort((a, b) => (b.year || 0) - (a.year || 0));
+  const want = list.filter((i) => !i.seen && !watching.includes(i)).sort((a, b) => (b.added || 0) - (a.added || 0));
   const seen = list.filter((i) => i.seen).sort((a, b) => (b.stars - a.stars) || (b.year || 0) - (a.year || 0));
   const genres = [...new Set(list.map((i) => i.genre).filter(Boolean))].sort();
   const n = (k) => w.items.filter((i) => i.kind === k).length;
@@ -417,6 +527,7 @@ async function renderWatchlist(area) {
     <div class="wl-tabs">
       <a href="${areaHref(area)}" class="${tab === 'movie' ? 'on' : ''}">Movies <span>${n('movie')}</span></a>
       <a href="${areaHref(area)}?tab=series" class="${tab === 'series' ? 'on' : ''}">Series <span>${n('series')}</span></a>
+      ${ad ? `<button type="button" class="primary wl-add">+ Add a ${tab === 'series' ? 'series' : 'movie'}</button>` : ''}
       ${genres.length > 1 ? `<select class="wl-genre" aria-label="Genre"><option value="">All genres</option>${genres.map((g) => `<option>${esc(g)}</option>`).join('')}</select>` : ''}
     </div>
     ${watching.length ? `<h2 class="wl-h">Watching <span class="meta">${watching.length}</span></h2>
@@ -425,8 +536,31 @@ async function renderWatchlist(area) {
     <div class="wl-grid" data-list="want">${want.map(watchCard).join('') || '<div class="empty">Nothing here yet.</div>'}</div>
     <h2 class="wl-h">Seen <span class="meta">${seen.length}</span></h2>
     <div class="wl-grid" data-list="seen">${seen.map(watchCard).join('') || '<div class="empty">Nothing here yet.</div>'}</div>
-    <p class="meta wl-foot">Kept in our Google Sheet; changes show here within a few minutes.${w.posters ? ' Posters and details from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.' : ''}</p>
+    ${w.posters ? '<p class="meta wl-foot">Posters and details from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>' : ''}
   </div>`;
+  const redraw = (saved, goneId) => {
+    if (goneId) w.items = w.items.filter((i) => i.id !== goneId);
+    else if (saved) { const i = w.items.findIndex((x) => x.id === saved.id); if (i >= 0) w.items[i] = saved; else w.items.unshift(saved); }
+    if (saved && saved.kind !== tab) location.hash = areaHref(area) + (saved.kind === 'series' ? '?tab=series' : '');
+    else renderWatchlist(area);
+  };
+  const addBtn = $('.wl-add');
+  if (addBtn) addBtn.onclick = () => watchModal(null, tab, redraw);
+  $('#app').onclick = async (e) => {
+    const card = e.target.closest('.wl-card');
+    if (!card || !ad) return;
+    const it = w.items.find((i) => i.id === card.dataset.id);
+    if (!it) return;
+    if (e.target.closest('[data-wl-edit]')) watchModal(it, tab, redraw);
+    else if (e.target.closest('[data-wl-seen]')) {
+      try {
+        const body = { seen: true };
+        if (it.kind === 'series' && it.seasons) body.seasonsSeen = it.seasons;
+        redraw(await api('/api/watchlist/' + it.id, { method: 'PUT', json: body }));
+        toast(`“${it.title}” moved to Seen. Click Edit to give it stars.`);
+      } catch (err) { toast(err.message); }
+    }
+  };
   const sel = $('.wl-genre');
   if (sel) sel.onchange = () => {
     const g = sel.value;

@@ -5,7 +5,7 @@ import { putAreas, putAreaCover, createEntry, updateEntry, removeEntry, entryExt
 import { authModes, isAdmin, passwordOk, sessionCookie, clearCookie, canView, sitePasswordOk, viewCookie, gateOn } from './auth.js';
 import { photosReady, validKey, destroyPhoto, uploadSmall, uploadMultipart, googlePhotosFetch } from './storage.js';
 import { importOld } from './import-old.js';
-import { getWatchlist } from './watchlist.js';
+import { getWatchlist, watchlistAdmin } from './watchlist.js';
 import { cleanLayout, dropFromLayout } from './layout.js';
 import { cleanDestinations, centerKey, fetchCenter, learnCenters, lookupCountry, placeSearch, destSearch, destFrom } from './geo.js';
 
@@ -65,6 +65,7 @@ async function route(request, env, ctx) {
   if (seg[0] === 'upload-mp' && seg[1] && !seg[2]) return uploadMultipart(request, env, url, seg[1]);
   if (method === 'POST' && seg[0] === 'gp-fetch' && !seg[1]) return googlePhotosFetch(request, env);
   if (seg[0] === 'import-old') return importOld(request, env, url, seg[1]);
+  if (seg[0] === 'watchlist') return watchlistAdmin(request, env, url, seg);
 
   const body = method === 'GET' || method === 'DELETE' ? {} : await readJson(request);
 
