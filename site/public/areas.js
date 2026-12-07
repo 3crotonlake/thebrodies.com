@@ -36,6 +36,10 @@ function areaCard(a) {
     const t = sortedTrips().find((x) => coverOf(x));
     return { photo: own || (t && coverOf(t)), crop: own ? a.cover.crop : t && t.cropTile, n: countText(state.trips.length, 'trip'), own };
   }
+  if (a.type === 'watchlist') {
+    const w = state.watch;
+    return { photo: own, crop: own ? a.cover.crop : null, n: w ? countText(w.items.length, 'title') : '', own, posters: !own && w ? w.items.filter((i) => i.poster).slice(0, 4).map((i) => i.poster) : [] };
+  }
   const list = sortedEntries(a), e = list.find((x) => entryCover(x));
   const n = a.type === 'gallery' ? countText(list.reduce((s, x) => s + x.photos.length, 0), 'photo') : countText(list.length, a.itemLabel);
   return { photo: own || (e && entryCover(e)), crop: own ? a.cover.crop : e && e.cropTile, n, own };
@@ -61,9 +65,10 @@ function renderLanding() {
   dropMap();
   const ad = state.admin;
   const cards = areaList().map((a) => {
-    const { photo, crop, n } = areaCard(a);
+    const { photo, crop, n, posters } = areaCard(a);
     return `<div class="acardwrap"><a class="acard" href="${areaHref(a)}">
-      <div class="acard-img zcov" style="${photo ? zcov(photo, crop) : ''}"></div>
+      ${posters && posters.length ? `<div class="acard-img poster-strip">${posters.map((u) => `<img src="${esc(u)}" alt="" loading="lazy">`).join('')}</div>`
+        : `<div class="acard-img zcov" style="${photo ? zcov(photo, crop) : ''}"></div>`}
       <div class="acard-t">${esc(a.title)}</div><div class="acard-n">${esc(n)}</div></a>
       ${ad ? `<button type="button" class="tile-edit acov" data-area="${a.id}" title="Change this card’s photo" aria-label="Change the photo of ${esc(a.title)}">✎</button>` : ''}</div>`;
   }).join('');
@@ -72,6 +77,7 @@ function renderLanding() {
     <div class="acards">${cards}</div>
     ${ad ? '<div class="toolbar" style="justify-content:center;margin-top:28px"><button id="editSections" class="primary">Edit sections</button><button id="editSite">Edit title &amp; tagline</button></div>' : ''}
   </div>`;
+  if (areaList().some((a) => a.type === 'watchlist') && !state.watch) loadWatch().then(() => { if (location.hash === '' || location.hash === '#/') renderLanding(); });
   if (ad) {
     $('#editSections').onclick = areasModal; $('#editSite').onclick = siteModal;
     document.querySelectorAll('.acov').forEach((b) => b.onclick = () => areaCoverModal(areaList().find((x) => x.id === b.dataset.area)));
@@ -82,7 +88,7 @@ function renderLanding() {
 function areasModal() {
   const original = areaList();
   const rows = original.map((a) => ({ ...a }));
-  const kind = { travel: 'Trips and the map', pages: 'A card for each, with its own page', long: 'One long page', gallery: 'Photos added straight to the page' };
+  const kind = { travel: 'Trips and the map', watchlist: 'Our watchlist (from the Google Sheet)', pages: 'A card for each, with its own page', long: 'One long page', gallery: 'Photos added straight to the page' };
   const m = modal(`<h2>Sections of the site</h2>
     <p class="hint">These are the cards on the front page. Rename them, put them in a new order, or add another.</p>
     <div id="arows"></div>
@@ -98,7 +104,7 @@ function areasModal() {
   const draw = () => {
     $('#arows', m.el).innerHTML = rows.map((r, i) => `<div class="arow" data-i="${i}">
       <input class="aname" maxlength="40" value="${esc(r.title)}" aria-label="Section name">
-      <span class="meta atype">${r.type === 'travel' ? esc(kind.travel)
+      <span class="meta atype">${r.type === 'travel' || r.type === 'watchlist' ? esc(kind[r.type])
         : `<select class="atypesel" aria-label="Style of this section">${['pages', 'long', 'gallery'].map((k) => `<option value="${k}" ${r.type === k ? 'selected' : ''}>${esc(kind[k])}</option>`).join('')}</select>${r.type === 'gallery' ? '' : ` · each one is called <input class="alabel" maxlength="30" value="${esc(r.itemLabel || '')}" aria-label="What each one is called" placeholder="e.g. Year">`}`}</span>
       <button type="button" class="small" data-act="up" ${i === 0 ? 'disabled' : ''} title="Move up">↑</button>
       <button type="button" class="small" data-act="down" ${i === rows.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
@@ -247,6 +253,7 @@ const galleryMaking = new Set(); // photo-gallery sections whose first set of ph
 function renderArea(id) {
   const area = areaList().find((a) => a.id === id);
   if (!area || area.type === 'travel') return notFoundPage('Section');
+  if (area.type === 'watchlist') return renderWatchlist(area);
   dropMap();
   const ad = state.admin, list = sortedEntries(area), label = area.itemLabel || 'Entry';
   let body, blocks = [];
@@ -367,4 +374,66 @@ function extraBlock(trip, ex) {
     };
   }
   return { html, mount };
+}
+
+
+// ---------- Movies & Shows (the watchlist Google Sheet) ----------
+async function loadWatch() {
+  try { const r = await fetch('/api/watchlist'); if (r.ok) state.watch = await r.json(); } catch {}
+  return state.watch;
+}
+const starText = (n) => (n ? '★'.repeat(n) + '<span class="wl-off">' + '★'.repeat(5 - n) + '</span>' : '');
+function watchCard(it) {
+  const bits = [it.year, it.genre].filter(Boolean).join(' · ');
+  const seasons = it.kind === 'series' && it.seasons ? `${it.seasonsSeen ? `Seen ${it.seasonsSeen} of ${it.seasons}` : `${it.seasons}`} season${it.seasons === 1 ? '' : 's'}` : '';
+  const scores = [it.rt ? `RT ${it.rt}%` : '', it.imdb ? `IMDb ${it.imdb}` : ''].filter(Boolean).join(' · ');
+  const img = it.poster ? `<img src="${esc(it.poster)}" alt="" loading="lazy">` : `<div class="wl-noposter">${esc(it.title)}</div>`;
+  return `<div class="wl-card">
+    ${it.tmdb ? `<a class="wl-poster" href="${esc(it.tmdb)}" target="_blank" rel="noopener" title="More about ${esc(it.title)}">${img}</a>` : `<div class="wl-poster">${img}</div>`}
+    <div class="wl-t">${esc(it.title)}</div>
+    ${bits ? `<div class="wl-m">${esc(bits)}</div>` : ''}
+    ${it.stars ? `<div class="wl-stars" title="${it.stars} of 5">${starText(it.stars)}</div>` : ''}
+    ${seasons ? `<div class="wl-m">${esc(seasons)}</div>` : ''}
+    ${it.where ? `<div class="wl-where">${esc(it.where)}</div>` : ''}
+    ${scores ? `<div class="wl-m wl-scores">${esc(scores)}</div>` : ''}
+    ${it.notes ? `<div class="wl-notes">${esc(it.notes)}</div>` : ''}
+  </div>`;
+}
+async function renderWatchlist(area) {
+  dropMap();
+  const tab = /[?&]tab=series/.test(location.hash) ? 'series' : 'movie';
+  $('#app').innerHTML = `<div class="wrap"><a class="back" href="#/">← Home</a><h1 class="place-title" style="margin-top:14px">${esc(area.title)}</h1><div class="empty">Loading…</div></div>`;
+  const w = state.watch || (await loadWatch());
+  if (!w || !w.ready) { $('#app .empty').textContent = (w && w.error) || 'The watchlist isn’t connected yet.'; return; }
+  const list = w.items.filter((i) => i.kind === tab);
+  const watching = tab === 'series' ? list.filter((i) => !i.seen && i.seasonsSeen > 0) : [];
+  const want = list.filter((i) => !i.seen && !watching.includes(i)).sort((a, b) => (b.year || 0) - (a.year || 0));
+  const seen = list.filter((i) => i.seen).sort((a, b) => (b.stars - a.stars) || (b.year || 0) - (a.year || 0));
+  const genres = [...new Set(list.map((i) => i.genre).filter(Boolean))].sort();
+  const n = (k) => w.items.filter((i) => i.kind === k).length;
+  $('#app').innerHTML = `<div class="wrap watchlist">
+    <a class="back" href="#/">← Home</a>
+    <h1 class="place-title" style="margin-top:14px">${esc(area.title)}</h1>
+    <div class="wl-tabs">
+      <a href="${areaHref(area)}" class="${tab === 'movie' ? 'on' : ''}">Movies <span>${n('movie')}</span></a>
+      <a href="${areaHref(area)}?tab=series" class="${tab === 'series' ? 'on' : ''}">Series <span>${n('series')}</span></a>
+      ${genres.length > 1 ? `<select class="wl-genre" aria-label="Genre"><option value="">All genres</option>${genres.map((g) => `<option>${esc(g)}</option>`).join('')}</select>` : ''}
+    </div>
+    ${watching.length ? `<h2 class="wl-h">Watching <span class="meta">${watching.length}</span></h2>
+    <div class="wl-grid" data-list="watching">${watching.map(watchCard).join('')}</div>` : ''}
+    <h2 class="wl-h">Want to see <span class="meta">${want.length}</span></h2>
+    <div class="wl-grid" data-list="want">${want.map(watchCard).join('') || '<div class="empty">Nothing here yet.</div>'}</div>
+    <h2 class="wl-h">Seen <span class="meta">${seen.length}</span></h2>
+    <div class="wl-grid" data-list="seen">${seen.map(watchCard).join('') || '<div class="empty">Nothing here yet.</div>'}</div>
+    <p class="meta wl-foot">Kept in our Google Sheet; changes show here within a few minutes.${w.posters ? ' Posters and details from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.' : ''}</p>
+  </div>`;
+  const sel = $('.wl-genre');
+  if (sel) sel.onchange = () => {
+    const g = sel.value;
+    document.querySelectorAll('.wl-grid').forEach((grid) => {
+      const src = { want, seen, watching }[grid.dataset.list];
+      const shown = src.filter((i) => !g || i.genre === g);
+      grid.innerHTML = shown.map(watchCard).join('') || '<div class="empty">None in this genre.</div>';
+    });
+  };
 }

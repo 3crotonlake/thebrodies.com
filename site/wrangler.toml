@@ -3,9 +3,6 @@
 name = "thebrodies-site"
 main = "worker/entry.js"
 compatibility_date = "2025-01-01"
-# Only reachable at thebrodies.com (no extra *.workers.dev or preview addresses that would skip the login).
-workers_dev = false
-preview_urls = false
 
 # The pages, scripts and styles in public/ are served directly; /api/... and /images/... run our code.
 [assets]
@@ -17,7 +14,7 @@ run_worker_first = ["/api/*", "/images/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "brodies-db"
-database_id = "870d6c83-8a0d-47a2-990d-9f9172e16a21"
+database_id = "PASTE-YOUR-D1-DATABASE-ID-HERE"
 
 # Photos and videos: the same R2 bucket the old site used, so old photos keep working.
 [[r2_buckets]]
@@ -27,16 +24,16 @@ bucket_name = "thebrodies-images"
 # The OLD site's trips (read only, used once by the "Import old trips" button).
 [[kv_namespaces]]
 binding = "OLDKV"
-id = "8c3f418564ba4ea5b9f78ebc2cc20bd7"
+id = "PASTE-THEBRODIES-CONTENT-KV-ID-HERE"
 
 [vars]
 # "1" = use Cloudflare's picture resizing (/cdn-cgi/image/...). Needs Images > Transformations turned on for thebrodies.com.
 RESIZE = "1"
 # "0" while the new site is tried next to the old one: deleting a photo here won't delete the file. Set "1" after switching over.
 DELETE_FILES = "0"
-# Who may edit: Cloudflare Access (emailed code) protects thebrodies.com/admin*. These two identify that login; they are not secret.
-ACCESS_TEAM_DOMAIN = "royal-star-6d57.cloudflareaccess.com"
-ACCESS_AUD = "8a69b1911737c659c9122548aef1aefc3f3e7d3fe7ad9cacae01f69942896d7d"
+# Movies & Shows: the watchlist Google Sheet, published as CSV (File > Share > Publish to web). Posters need the TMDB_TOKEN secret.
+WATCHLIST_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRq9c0wSVsBPrybYLIgE34p0Pg28zjx_YI2VKP9_wGHx8NUxGq2SvpYxLd1IIIbc_DKKrJU4SHwofJi/pub?output=csv"
 GOOGLE_PHOTOS_CLIENT_ID = "661472756552-f1r6dolevfjpot5o3mdo0p3v6kidunfu.apps.googleusercontent.com"
 
-# Secrets (ADMIN_PASSWORD etc.) are not needed while editing uses the Access login above; never put secrets in this file.
+# Secrets (ADMIN_PASSWORD, SESSION_SECRET, ACCESS_TEAM_DOMAIN, ACCESS_AUD) are NOT stored here.
+# Add them in the Cloudflare dashboard under the Worker's Settings -> Variables and Secrets. See SETUP.md.

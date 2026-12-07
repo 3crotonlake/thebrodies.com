@@ -1907,7 +1907,7 @@ function route() {
   const pm = h.match(/^\/trip\/([^/]+)\/place\/([^/]+)$/);
   const m = h.match(/^\/trip\/([^/]+)$/);
   const ptm = h.match(/^\/trip\/([^/]+)\/part\/([^/]+)$/);
-  const am = h.match(/^\/a\/([^/]+)$/);
+  const am = h.match(/^\/a\/([^/?]+)(?:\?.*)?$/);
   const em = h.match(/^\/e\/([^/]+)$/);
   if (pm) renderPlace(pm[1], pm[2]);
   else if (ptm) renderPart(ptm[1], ptm[2]);

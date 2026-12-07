@@ -5,6 +5,7 @@ import { putAreas, putAreaCover, createEntry, updateEntry, removeEntry, entryExt
 import { authModes, isAdmin, passwordOk, sessionCookie, clearCookie, canView, sitePasswordOk, viewCookie, gateOn } from './auth.js';
 import { photosReady, validKey, destroyPhoto, uploadSmall, uploadMultipart, googlePhotosFetch } from './storage.js';
 import { importOld } from './import-old.js';
+import { getWatchlist } from './watchlist.js';
 import { cleanLayout, dropFromLayout } from './layout.js';
 import { cleanDestinations, centerKey, fetchCenter, learnCenters, lookupCountry, placeSearch, destSearch, destFrom } from './geo.js';
 
@@ -37,6 +38,7 @@ async function route(request, env, ctx) {
 
   // ---- open to everyone ----
   if (method === 'GET' && seg[0] === 'data' && !seg[1]) return getData(request, env);
+  if (method === 'GET' && seg[0] === 'watchlist' && !seg[1]) return getWatchlist(request, env, ctx);
   if (method === 'POST' && seg[0] === 'login' && !seg[1]) return login(request, env, url);
   if (method === 'POST' && seg[0] === 'unlock' && !seg[1]) return unlock(request, env, url);
   if (method === 'POST' && seg[0] === 'logout' && !seg[1]) return json({ ok: true }, 200, { 'Set-Cookie': clearCookie(url.protocol === 'https:') });
@@ -139,6 +141,12 @@ async function getData(request, env) {
     return json({ locked: true, site: { title }, auth: authModes(env), loginEnabled: true }, 401);
   }
   const [site, trips, entries, geoCenters, admin] = await Promise.all([loadSite(env), loadTrips(env), loadEntries(env), loadMeta(env, 'geoCenters', {}), isAdmin(request, env)]);
+  // the Movies & Shows card appears by itself once the Google Sheet address is set (it can be renamed or moved like any section)
+  if (env.WATCHLIST_CSV && !site.areas.some((a) => a.type === 'watchlist') && !site.watchlistAdded) {
+    site.areas.push({ id: 'movies', title: 'Movies & Shows', type: 'watchlist', itemLabel: 'Title' });
+    site.watchlistAdded = true;
+    await saveMeta(env, 'site', site);
+  }
   return json({
     site, trips, entries, groups: site.groups, geoCenters, admin,
     loginEnabled: true, auth: authModes(env),

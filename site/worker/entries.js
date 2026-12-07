@@ -5,7 +5,7 @@ import { loadSite, saveMeta, loadEntries, loadEntry, saveEntry, deleteEntry, set
 import { validKey, destroyPhoto } from './storage.js';
 import { cleanLayout, dropFromLayout } from './layout.js';
 
-const AREA_TYPES = ['travel', 'pages', 'long', 'gallery']; // gallery = the section's page is itself one set of photos
+const AREA_TYPES = ['travel', 'pages', 'long', 'gallery', 'watchlist']; // gallery = the section's page is itself one set of photos
 const slug = (t) => str(t, 40).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'section';
 const yearVal = (v) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 1900 && n <= 2100 ? n : null; };
 const notFound = () => new HttpError(404, 'Not found.');
