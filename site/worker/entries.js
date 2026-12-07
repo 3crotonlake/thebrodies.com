@@ -2,7 +2,7 @@
 // An entry is one page: a year in "Year Wrapped", a project in "Travis' Projects", and so on.
 import { HttpError, json, str, uuid, cropVal, rotVal } from './util.js';
 import { loadSite, saveMeta, loadEntries, loadEntry, saveEntry, deleteEntry, setEntryOrder } from './db.js';
-import { PHOTO_PREFIX, destroyPhoto } from './cloudinary.js';
+import { validKey, destroyPhoto } from './storage.js';
 import { cleanLayout, dropFromLayout } from './layout.js';
 
 const AREA_TYPES = ['travel', 'pages', 'long', 'gallery']; // gallery = the section's page is itself one set of photos
@@ -63,8 +63,8 @@ export async function putAreaCover(env, id, body) {
       if (!/^[\w-]{4,64}$/.test(photoId)) throw new HttpError(400, 'That photo isn’t valid.');
       area.cover = { photoId, crop };
     } else {
-      const publicId = str(body.publicId, 200);
-      if (!publicId.startsWith(PHOTO_PREFIX) || !/^[\w-]+$/.test(publicId)) throw new HttpError(400, 'That photo id isn’t valid.');
+      const publicId = str(body.publicId, 300);
+      if (!validKey(publicId)) throw new HttpError(400, 'That photo id isn’t valid.');
       area.cover = { publicId, width: dim(body.width), height: dim(body.height), ...(body.video === true ? { video: true } : {}), crop };
     }
   }
@@ -74,7 +74,7 @@ export async function putAreaCover(env, id, body) {
 
 async function removeEntryNow(env, ctx, entry, canDeletePhotos) {
   await deleteEntry(env, entry.id);
-  if (canDeletePhotos && ctx && ctx.waitUntil) ctx.waitUntil((async () => { for (const p of entry.photos) await destroyPhoto(env, p.publicId, !!p.video); })());
+  if (canDeletePhotos && ctx && ctx.waitUntil) ctx.waitUntil((async () => { for (const p of entry.photos) await destroyPhoto(env, p.publicId); })());
 }
 
 // ---------- entries ----------
@@ -137,12 +137,12 @@ export async function reorderEntries(env, areaId, body) {
   return json({ ok: true });
 }
 
-// ---------- an entry's photos (already uploaded to Cloudinary by the browser; we record them) ----------
+// ---------- an entry's photos (already uploaded to R2; we record them) ----------
 export async function addEntryPhoto(env, id, body) {
   const entry = await loadEntry(env, id);
   if (!entry) throw notFound();
-  const publicId = str(body.publicId, 200);
-  if (!publicId.startsWith(PHOTO_PREFIX) || !/^[\w-]+$/.test(publicId)) throw new HttpError(400, 'That photo id isn’t valid.');
+  const publicId = str(body.publicId, 300);
+  if (!validKey(publicId)) throw new HttpError(400, 'That photo id isn’t valid.');
   const have = entry.photos.find((p) => p.publicId === publicId);
   if (have) return json(have);
   const dim = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
@@ -171,6 +171,6 @@ export async function removeEntryPhoto(env, ctx, id, phid, canDeletePhotos) {
   if (entry.coverPhotoId === photo.id) { entry.coverPhotoId = (entry.photos[0] && entry.photos[0].id) || null; entry.cropTile = null; }
   dropFromLayout(entry.layout, photo.id);
   await saveEntry(env, entry);
-  if (canDeletePhotos && ctx && ctx.waitUntil) ctx.waitUntil(destroyPhoto(env, photo.publicId, !!photo.video));
+  if (canDeletePhotos && ctx && ctx.waitUntil) ctx.waitUntil(destroyPhoto(env, photo.publicId));
   return json({ ok: true });
 }

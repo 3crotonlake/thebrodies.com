@@ -2,7 +2,7 @@
 import { str, sleep } from './util.js';
 
 const OSM = 'https://nominatim.openstreetmap.org';
-const HEADERS = { 'User-Agent': 'EmberTravelBlog/2.0 (personal travel blog)' };
+const HEADERS = { 'User-Agent': 'BrodiesTravelBlog/2.0 (thebrodies.com family travel blog)' };
 
 async function osmJson(url, ms = 7000) {
   const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(ms) });

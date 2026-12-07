@@ -7,7 +7,7 @@ import { parseCookies, hex } from './util.js';
 
 const enc = new TextEncoder();
 const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
-const SESSION_COOKIE = 'ember_sid';
+const SESSION_COOKIE = 'brodies_sid';
 
 export const authModes = (env) => ({
   password: !!env.ADMIN_PASSWORD,
@@ -55,7 +55,7 @@ async function sessionOk(request, env) {
 // If SITE_PASSWORD is set, nobody sees any trips until they enter it. This is separate from the admin password:
 // the site password lets people look, only an admin can edit. (Admins don't need the site password.)
 const VIEW_MS = 30 * 24 * 60 * 60 * 1000;
-const VIEW_COOKIE = 'ember_view';
+const VIEW_COOKIE = 'brodies_view';
 
 export const gateOn = (env) => !!env.SITE_PASSWORD;
 

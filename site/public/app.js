@@ -45,14 +45,19 @@ function fmtRangeNoYear(a, b) {
 const posCss = (c) => (c ? `${c.x}% ${c.y}%` : 'center'); // saved crop -> CSS background-position
 // a card picture that can be zoomed in (class zcov): the picture, where it is cropped and how far it is zoomed
 const zcov = (p, crop) => `--img:url('${cdn(p, `f_auto,q_auto,${crop && crop.z > 1.6 ? 'w_1200' : 'w_640'},c_limit`)}');--pos:${posCss(crop)};--z:${(crop && crop.z) || 1}`;
-// Photos live on Cloudinary. f_auto turns iPhone HEIC photos into something every browser can show; w_ keeps them a sensible size.
-// A video is stored like a photo (flagged `video`): everywhere a photo is drawn it shows the video's first frame, and the big view plays it.
+// Photos live in Cloudflare R2 at /images/... (publicId is the file's key). With resizing on (state.resize), Cloudflare
+// shrinks each picture to the size it is shown at (/cdn-cgi/image/...) and turns iPhone HEIC photos into something every
+// browser can show. A video is stored like a photo (flagged `video`): everywhere a photo is drawn it shows the video's
+// first frame (/cdn-cgi/media/...), and the big view plays it.
+const keyPath = (p) => '/' + String(p.publicId || '').split('/').map(encodeURIComponent).join('/');
 const cdn = (p, t) => {
-  if (!state.cloudName || !p.publicId) return '';
-  if (p.video) return `https://res.cloudinary.com/${state.cloudName}/video/upload/so_0,${t.replace('f_auto,', '')}/${p.publicId}.jpg`;
-  return `https://res.cloudinary.com/${state.cloudName}/image/upload/${p.rotate ? `a_${p.rotate}/` : ''}${t}/${p.publicId}`;
+  if (!p || !p.publicId) return '';
+  const w = Number(((t || '').match(/w_(\d+)/) || [])[1]) || 1600;
+  if (p.video) return state.resize ? `/cdn-cgi/media/mode=frame,time=1s,width=${Math.min(w, 1280)}${keyPath(p)}` : '';
+  if (!state.resize) return keyPath(p);
+  return `/cdn-cgi/image/width=${w},quality=82,format=auto,fit=scale-down${p.rotate ? `,rotate=${p.rotate}` : ''}${keyPath(p)}`;
 };
-const videoUrl = (p) => `https://res.cloudinary.com/${state.cloudName}/video/upload/q_auto,w_1280,c_limit/${p.publicId}.mp4`;
+const videoUrl = (p) => keyPath(p);
 const photoUrl = (p) => cdn(p, 'f_auto,q_auto,w_2000,c_limit');
 const thumbUrl = (p) => cdn(p, 'f_auto,q_auto,w_640,c_limit');
 const coverOf = (t) => t.photos.find((p) => p.id === t.coverPhotoId) || t.photos[0];
@@ -77,7 +82,8 @@ async function refresh() {
   document.title = state.site.title;
   $('#brand').textContent = state.site.title;
   renderNav();
-  $('#adminBar').innerHTML = state.admin ? '<span class="meta">Editing mode</span>' : '';
+  $('#adminBar').innerHTML = state.admin ? '<span class="meta">Editing mode</span> <button type="button" class="small" id="importOld" title="Bring trips and cocktails over from the old thebrodies.com">Import from old site</button>' : '';
+  const imp = $('#importOld'); if (imp) imp.onclick = importOldModal;
   $('#loginBtn').hidden = !state.loginEnabled;
   $('#loginBtn').textContent = state.admin ? 'Log out' : 'Admin login';
   $('#footText').textContent = `© ${new Date().getFullYear()} ${state.site.title}`;
@@ -208,7 +214,7 @@ function tripDests(t) {
   return [...seen.values()];
 }
 
-// pin colors come from the trip's group (Ember's, Brodie Family, Girls, …); trips with no group are gray
+// pin colors come from the trip's group (Brodie Family, Evan & Caroline, …); trips with no group are gray
 const NO_GROUP = { id: '', name: 'Not assigned', color: '#8a8479' };
 const groupOf = (t) => (state.groups || []).find((g) => g.id === t.group) || NO_GROUP;
 const groupColor = (t) => groupOf(t).color;
@@ -706,10 +712,9 @@ function partCoverModal(trip, part) {
 }
 
 // ---------- photo upload ----------
-// Big non-HEIC photos are shrunk in the browser first (Cloudinary's free plan limits file size); HEIC goes up as it is.
+// Big photos are shrunk in the browser first (to at most 3000 px), so pages stay quick; HEIC is converted to JPEG first.
 async function prepareFile(file) {
-  const isHeic = /\.hei[cf]$/i.test(file.name) || /hei[cf]/i.test(file.type);
-  if (isHeic || file.size < 8 * 1024 * 1024) return file;
+  if (file.size < 4 * 1024 * 1024) return file;
   try {
     const bmp = await createImageBitmap(file);
     const k = Math.min(1, 3000 / Math.max(bmp.width, bmp.height));
@@ -721,29 +726,218 @@ async function prepareFile(file) {
   } catch { return file; }
 }
 
-// Upload one photo or video to Cloudinary. Returns what Cloudinary knows about it.
-async function uploadAsset(file) {
-  if (!state.photosReady) throw new Error('Photo storage (Cloudinary) isn’t set up yet. Add your three Cloudinary keys to the settings and restart — see SETUP.md, step 1.');
-  const sig = await api('/api/uploadsign', { method: 'POST', json: {} });
+// ---------- HEIC (iPhone) photos -> JPEG, in the browser ----------
+// Safari opens HEIC by itself; Chrome on Windows can use the system's HEIF codec; otherwise a small library
+// (heic-to) does it, and last of all the old site's converter service.
+async function heicToJpeg(file) {
+  const out = (blob) => new File([blob], file.name.replace(/\.(heic|heif)$/i, '') + '.jpg', { type: 'image/jpeg' });
+  const viaCanvas = async (src, w, h) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(src, 0, 0);
+    return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
+  };
+  try { const bmp = await createImageBitmap(file); const b = await viaCanvas(bmp, bmp.width, bmp.height); if (b) return out(b); } catch {}
+  try {
+    if ('ImageDecoder' in window) {
+      const { image } = await new ImageDecoder({ data: file.stream(), type: 'image/heic' }).decode();
+      const b = await viaCanvas(image, image.displayWidth, image.displayHeight); if (b) return out(b);
+    }
+  } catch {}
+  try {
+    const { heicTo } = await import('https://cdn.jsdelivr.net/npm/heic-to@1.0.3/dist/heic-to.esm.js');
+    return out(await heicTo({ blob: file, toType: 'image/jpeg', quality: 0.88 }));
+  } catch {}
+  try {
+    const r = await fetch('https://heic-converter-3crotonlakes-projects.vercel.app/api/convert', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: await file.arrayBuffer() });
+    if (r.ok) return out(await r.blob());
+  } catch {}
+  throw new Error('couldn’t convert this iPhone (HEIC) photo — please save it as JPEG first');
+}
+
+// width and height of a picture or video file (0 if the browser can't tell)
+async function mediaSize(file, video) {
+  try {
+    if (!video) { const b = await createImageBitmap(file); return { width: b.width, height: b.height }; }
+    const v = document.createElement('video'); v.preload = 'metadata'; v.muted = true;
+    const url = URL.createObjectURL(file); v.src = url;
+    await new Promise((ok, no) => { v.onloadedmetadata = ok; v.onerror = no; setTimeout(no, 8000); });
+    URL.revokeObjectURL(url);
+    return { width: v.videoWidth, height: v.videoHeight };
+  } catch { return { width: 0, height: 0 }; }
+}
+
+// Where an upload goes in the bucket: one folder per trip or page.
+const folderFor = (o) => (o && o.id ? (o.area ? 'pages/' : 'trips/') + String(o.id).slice(0, 8) : 'misc');
+
+// Send a file to R2. Small files go in one request; big videos (over ~90 MB, as most phone videos are) in 50 MB chunks.
+const MP_THRESHOLD = 90 * 1024 * 1024, MP_CHUNK = 50 * 1024 * 1024;
+async function putFile(file, folder, onProgress) {
+  let type = file.type || 'image/jpeg';
+  if (type === 'video/quicktime') type = 'video/mp4'; // lets Chrome play iPhone .mov files
+  const q = (extra) => new URLSearchParams({ folder, name: file.name, ...extra }).toString();
+  const check = async (r, what) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || `${what} failed (${r.status})`); return d; };
+  if (file.size <= MP_THRESHOLD) {
+    return (await check(await fetch('/api/upload?' + q(), { method: 'POST', headers: { 'Content-Type': type }, body: file, credentials: 'same-origin' }), 'Upload')).publicId;
+  }
+  const { key, uploadId } = await check(await fetch('/api/upload-mp/create?' + q(), { method: 'POST', headers: { 'X-File-Type': type }, credentials: 'same-origin' }), 'Upload');
+  const kq = (extra) => new URLSearchParams({ key, uploadId, ...extra }).toString();
+  const parts = [], n = Math.ceil(file.size / MP_CHUNK);
+  try {
+    for (let i = 0; i < n; i++) {
+      if (onProgress) onProgress(Math.round((i / n) * 100));
+      let r = null;
+      for (let tries = 0; ; tries++) {
+        r = await fetch('/api/upload-mp/part?' + kq({ part: i + 1 }), { method: 'PUT', body: file.slice(i * MP_CHUNK, (i + 1) * MP_CHUNK), credentials: 'same-origin' }).catch(() => null);
+        if (r && r.ok) break;
+        if (tries >= 2) throw new Error(`upload failed on chunk ${i + 1} of ${n}`);
+        await new Promise((ok) => setTimeout(ok, 2000 * (tries + 1)));
+      }
+      parts.push(await r.json());
+    }
+    return (await check(await fetch('/api/upload-mp/complete?' + kq(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parts }), credentials: 'same-origin' }), 'Upload')).publicId;
+  } catch (err) {
+    fetch('/api/upload-mp/abort?' + kq(), { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+    throw err;
+  }
+}
+
+// Upload one photo or video. Returns what the trip or page needs to record it.
+async function uploadAsset(file, owner) {
+  if (!state.photosReady) throw new Error('Photo storage (R2) isn’t connected yet — see SETUP.md.');
   const video = isVideoFile(file);
-  const fd = new FormData();
-  fd.append('file', video ? file : await prepareFile(file));
-  fd.append('api_key', sig.apiKey); fd.append('timestamp', sig.timestamp); fd.append('signature', sig.signature);
-  fd.append('public_id', sig.public_id); fd.append('tags', sig.tags);
-  const r = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/${video ? 'video' : 'image'}/upload`, { method: 'POST', body: fd });
-  const up = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((up.error && up.error.message) || `Cloudinary couldn’t take that ${video ? 'video' : 'photo'}.`);
-  return { publicId: up.public_id, width: up.width, height: up.height, video };
+  let f = file;
+  if (!video && (/\.hei[cf]$/i.test(f.name) || /hei[cf]/i.test(f.type))) f = await heicToJpeg(f);
+  if (!video) f = await prepareFile(f);
+  const size = await mediaSize(f, video);
+  const publicId = await putFile(f, folderFor(owner), (pc) => toast(`Uploading video… ${pc}%`, 120000));
+  return { publicId, ...size, video };
 }
 
 // Upload one photo, then record it on the trip. Returns the new photo.
 async function uploadPhoto(trip, file, placeId, extraId) {
-  const photo = await api(`${baseOf(trip)}/photos`, { json: { ...(await uploadAsset(file)), placeId: placeId || null, extraId: extraId || null } });
+  const photo = await api(`${baseOf(trip)}/photos`, { json: { ...(await uploadAsset(file, trip)), placeId: placeId || null, extraId: extraId || null } });
   trip.photos.push(photo);
   return photo;
 }
 
+// "+ Add photos": choose where they come from (this device or Google Photos), when Google Photos is set up.
 function pickPhotos(trip, placeId, extraId) {
+  if (!state.gpClientId) return pickFiles(trip, placeId, extraId);
+  const m = modal(`<h2>Add photos or videos</h2>
+    <div class="pick-src">
+      <button type="button" class="primary" data-src="files">📁 From this computer or phone</button>
+      <button type="button" class="primary" data-src="gp">🖼️ From Google Photos</button>
+    </div>
+    <div class="btns"><button type="button" data-close>Cancel</button></div>`);
+  m.el.querySelector('[data-src=files]').onclick = () => { m.close(); pickFiles(trip, placeId, extraId); };
+  m.el.querySelector('[data-src=gp]').onclick = () => { m.close(); googlePhotos(trip, placeId, extraId); };
+}
+
+// ---------- Google Photos (the Picker API: you choose photos in Google's own window, then we copy them here) ----------
+const GP_SCOPE = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
+const GP_API = 'https://photospicker.googleapis.com/v1';
+const gp = { token: null, exp: 0, client: null };
+
+function gpLoadGis() {
+  if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+  if (gp.loading) return gp.loading;
+  gp.loading = new Promise((ok, no) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = ok; s.onerror = () => { gp.loading = null; no(new Error('Could not load Google sign-in')); };
+    document.head.appendChild(s);
+  });
+  return gp.loading;
+}
+
+function gpToken() {
+  if (gp.token && Date.now() < gp.exp - 60000) return Promise.resolve(gp.token);
+  return new Promise((ok, no) => {
+    if (!gp.client) gp.client = google.accounts.oauth2.initTokenClient({ client_id: state.gpClientId, scope: GP_SCOPE, callback: () => {} });
+    gp.client.callback = (r) => {
+      if (r.error) return no(new Error(r.error_description || r.error));
+      gp.token = r.access_token; gp.exp = Date.now() + (Number(r.expires_in) || 3600) * 1000; ok(gp.token);
+    };
+    gp.client.error_callback = (e) => no(new Error(e && e.type === 'popup_closed' ? 'Google sign-in was closed' : 'Google sign-in failed'));
+    gp.client.requestAccessToken({ prompt: '' });
+  });
+}
+
+async function gpApi(path, opts = {}) {
+  const r = await fetch(GP_API + path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + gp.token } });
+  if (!r.ok) { if (r.status === 401) gp.token = null; throw new Error('Google Photos error ' + r.status); }
+  return r.status === 204 ? null : r.json();
+}
+
+async function googlePhotos(trip, placeId, extraId) {
+  let session = null, cancelled = false, m = null;
+  try {
+    await gpLoadGis();
+    await gpToken();
+    session = await gpApi('/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    m = modal(`<h2>Google Photos</h2>
+      <p>Choose your photos and videos in Google Photos and tap <b>Done</b>, then come back here — they'll be added automatically.</p>
+      <p><a class="btn primary" href="${esc(session.pickerUri)}" target="_blank" rel="noopener">Open Google Photos</a></p>
+      <p class="meta" id="gpStatus">Waiting for your selection…</p>
+      <div class="btns"><button type="button" data-close>Cancel</button></div>`);
+    m.el.querySelector('[data-close]').addEventListener('click', () => { cancelled = true; });
+    // wait for the selection (Google says how often to check)
+    const secs = (v, d) => { const n = parseFloat(v); return isNaN(n) ? d : n; };
+    let every = secs(session.pollingConfig && session.pollingConfig.pollInterval, 4) * 1000;
+    const until = Date.now() + Math.min(secs(session.pollingConfig && session.pollingConfig.timeoutIn, 1800), 1800) * 1000;
+    let picked = false;
+    while (!cancelled && Date.now() < until) {
+      await new Promise((ok) => setTimeout(ok, Math.max(every, 2000)));
+      if (cancelled) break;
+      const s = await gpApi('/sessions/' + encodeURIComponent(session.id));
+      if (s.mediaItemsSet) { picked = true; break; }
+      if (s.pollingConfig && s.pollingConfig.pollInterval) every = secs(s.pollingConfig.pollInterval, 4) * 1000;
+    }
+    if (!picked) { if (!cancelled) toast('Google Photos selection timed out — try again'); return; }
+    m.close();
+    let items = [], page = '';
+    do {
+      const r = await gpApi('/mediaItems?sessionId=' + encodeURIComponent(session.id) + '&pageSize=100' + (page ? '&pageToken=' + encodeURIComponent(page) : ''));
+      items = items.concat(r.mediaItems || []); page = r.nextPageToken || '';
+    } while (page);
+    if (!items.length) { toast('No photos were selected'); return; }
+    let added = 0; const failed = [];
+    for (const [i, it] of items.entries()) {
+      const mf = it.mediaFile || {}, md = mf.mediaFileMetadata || {};
+      const isVideo = it.type === 'VIDEO' || /^video\//.test(mf.mimeType || '');
+      const name = (mf.filename || (isVideo ? 'video.mp4' : 'photo.jpg'));
+      toast(`${isVideo ? 'Copying video' : 'Adding photo'} ${i + 1} of ${items.length} from Google Photos…`, 180000);
+      try {
+        if (isVideo) { // Google's video server won't let a browser download it, so the site's server copies it
+          const r = await fetch('/api/gp-fetch', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ url: mf.baseUrl + '=dv', token: gp.token, folder: folderFor(trip), name }) });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.error || 'video copy failed');
+          const photo = await api(`${baseOf(trip)}/photos`, { json: { publicId: d.publicId, width: Number(md.width) || 0, height: Number(md.height) || 0, video: true, placeId: placeId || null, extraId: extraId || null } });
+          trip.photos.push(photo);
+        } else { // =w2400-h2400 gives a resized JPEG, also for HEIC originals
+          const r = await fetch(mf.baseUrl + '=w2400-h2400', { headers: { Authorization: 'Bearer ' + gp.token } });
+          if (!r.ok) throw new Error('download failed (' + r.status + ')');
+          const blob = await r.blob();
+          const type = (blob.type || 'image/jpeg').split(';')[0];
+          const ext = { 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/heic': '.heic', 'image/heif': '.heic' }[type] || '.jpg';
+          await uploadPhoto(trip, new File([blob], name.replace(/\.[^.]+$/, '') + ext, { type }), placeId, extraId);
+        }
+        added++;
+      } catch (err) { failed.push(`${name} (${err.message})`); }
+    }
+    await refresh(); route();
+    if (failed.length) alert(`Added ${added} of ${items.length} from Google Photos.\n\nThese didn’t come across:\n• ${failed.join('\n• ')}`);
+    toast(`Added ${added} from Google Photos`);
+  } catch (err) {
+    if (m) m.close();
+    toast('❌ ' + err.message, 6000);
+  } finally {
+    if (session && gp.token) fetch(GP_API + '/sessions/' + encodeURIComponent(session.id), { method: 'DELETE', headers: { Authorization: 'Bearer ' + gp.token } }).catch(() => {});
+  }
+}
+
+function pickFiles(trip, placeId, extraId) {
   const inp = document.createElement('input');
   inp.type = 'file'; inp.accept = PHOTO_ACCEPT; inp.multiple = true;
   inp.onchange = async () => {
@@ -1709,3 +1903,78 @@ function route() {
   else renderLanding();
 }
 window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); });
+
+// ---------- roomy writing boxes ----------
+// Every writing box grows to fit its text as you type (no little scrolling window), and has a ⤢ button that
+// opens it in a big, nearly full-screen editor. Done puts the text back (as if typed), Cancel leaves it alone.
+(function roomyTextareas() {
+  const grow = (ta) => {
+    if (!ta.offsetParent) return; // hidden: sized when it shows
+    const min = parseFloat(getComputedStyle(ta).minHeight) || 0;
+    ta.style.height = 'auto';
+    ta.style.height = Math.max(min, ta.scrollHeight + 2) + 'px';
+  };
+  const openBig = (ta) => {
+    const label = ta.closest('label');
+    const title = (label && label.firstChild && label.firstChild.textContent.trim()) || 'Notes';
+    const m = modal(`<h2>${esc(title)}</h2><textarea id="bigText" class="big-text" placeholder="${esc(ta.placeholder || '')}"></textarea>
+      <div class="btns"><button type="button" data-close>Cancel</button><button type="button" class="primary" id="bigDone">Done</button></div>`);
+    m.el.classList.add('modal-big');
+    const big = m.el.querySelector('#bigText');
+    big.value = ta.value; big.focus(); big.setSelectionRange(big.value.length, big.value.length);
+    m.el.querySelector('#bigDone').onclick = () => {
+      if (big.value !== ta.value) { ta.value = big.value; ta.dispatchEvent(new Event('input', { bubbles: true })); }
+      m.close(); grow(ta); ta.focus();
+    };
+  };
+  const enhance = (ta) => {
+    if (ta.dataset.roomy || ta.id === 'bigText') return;
+    ta.dataset.roomy = '1';
+    const wrap = document.createElement('div');
+    wrap.className = 'roomy';
+    ta.parentNode.insertBefore(wrap, ta); wrap.appendChild(ta);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'roomy-pop'; b.title = 'Open in a big editor'; b.setAttribute('aria-label', 'Open in a big editor'); b.textContent = '⤢';
+    b.onclick = (e) => { e.preventDefault(); openBig(ta); };
+    wrap.appendChild(b);
+    requestAnimationFrame(() => grow(ta));
+  };
+  document.addEventListener('input', (e) => { if (e.target.tagName === 'TEXTAREA') grow(e.target); });
+  window.addEventListener('resize', () => document.querySelectorAll('textarea[data-roomy]').forEach(grow));
+  new MutationObserver(() => document.querySelectorAll('textarea:not([data-roomy])').forEach(enhance))
+    .observe(document.body, { childList: true, subtree: true });
+})();
+
+
+// ---------- one-time import from the old thebrodies.com ----------
+async function importOldModal() {
+  let info;
+  try { info = await api('/api/import-old'); } catch (err) { return toast(err.message, 6000); }
+  const m = modal(`<h2>Import from the old site</h2>
+    <p class="meta">Trips already brought over are ticked off; importing again replaces them. The old site isn’t changed.</p>
+    <div class="imp-list">${info.trips.map((t) => `<label class="imp-row"><input type="checkbox" value="${esc(t.slug)}" ${t.done ? '' : 'checked'}> ${esc(t.name)} ${t.done ? '<span class="meta">(already here)</span>' : ''}</label>`).join('')}</div>
+    <label class="imp-row"><input type="checkbox" id="impCocktails" checked> Cocktails (${info.cocktails})</label>
+    <pre class="imp-log" id="impLog" hidden></pre>
+    <div class="btns"><button type="button" data-close>Close</button><button type="button" class="primary" id="impGo">Import</button></div>`);
+  const log = m.el.querySelector('#impLog');
+  const say = (line) => { log.hidden = false; log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; };
+  m.el.querySelector('#impGo').onclick = async (e) => {
+    e.target.disabled = true;
+    const picked = [...m.el.querySelectorAll('.imp-list input:checked')].map((i) => i.value);
+    for (const slug of picked) {
+      const t = info.trips.find((x) => x.slug === slug);
+      say(`… ${t.name}`);
+      try {
+        const r = await api(`/api/import-old/trip?slug=${encodeURIComponent(slug)}${t.done ? '&force=1' : ''}`, { method: 'POST', json: {} });
+        say(`✓ ${r.title}: ${r.places} places, ${r.photos} photos`);
+        (r.notes || []).forEach((n) => say('   ' + n));
+      } catch (err) { say(`✗ ${t.name}: ${err.message}`); }
+    }
+    if (m.el.querySelector('#impCocktails').checked) {
+      try { const r = await api('/api/import-old/cocktails', { method: 'POST', json: {} }); say(`✓ Cocktails: ${r.added} added`); }
+      catch (err) { say(`✗ Cocktails: ${err.message}`); }
+    }
+    say('Done.');
+    await refresh(); route();
+  };
+}

@@ -3,7 +3,8 @@ import { HttpError, json, readJson, str, sleep, uuid, cropVal, rotVal } from './
 import { ensureSchema, loadMeta, saveMeta, loadSite, loadTrips, loadTrip, saveTrip, deleteTrip, loadEntries } from './db.js';
 import { putAreas, putAreaCover, createEntry, updateEntry, removeEntry, entryExtra, reorderEntries, addEntryPhoto, updateEntryPhoto, removeEntryPhoto } from './entries.js';
 import { authModes, isAdmin, passwordOk, sessionCookie, clearCookie, canView, sitePasswordOk, viewCookie, gateOn } from './auth.js';
-import { PHOTO_PREFIX, cloudinaryReady, uploadSignature, destroyPhoto } from './cloudinary.js';
+import { photosReady, validKey, destroyPhoto, uploadSmall, uploadMultipart, googlePhotosFetch } from './storage.js';
+import { importOld } from './import-old.js';
 import { cleanLayout, dropFromLayout } from './layout.js';
 import { cleanDestinations, centerKey, fetchCenter, learnCenters, lookupCountry, placeSearch, destSearch, destFrom } from './geo.js';
 
@@ -25,7 +26,7 @@ async function route(request, env, ctx) {
   const method = request.method;
   const seg = url.pathname.replace(/^\/api\/?/, '').replace(/\/+$/, '').split('/').filter(Boolean);
   await ensureSchema(env);
-  // SAFETY: the local test copy shares your real Cloudinary account, so it must never delete real photos from it.
+  // SAFETY: the local test copy must never delete real photos (storage.js also keeps deleting off until DELETE_FILES=1).
   const canDeletePhotos = !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
 
   // writes must come from our own pages
@@ -58,10 +59,10 @@ async function route(request, env, ctx) {
     if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw new HttpError(400, 'Bad position.');
     try { return json(await destFrom(lat, lng)); } catch { throw new HttpError(502, 'Couldn’t look that up right now. Please try again.'); }
   }
-  if (method === 'POST' && seg[0] === 'uploadsign') {
-    if (!cloudinaryReady(env)) throw new HttpError(500, 'Photo storage (Cloudinary) isn’t set up yet. Add your three Cloudinary keys (SETUP.md, step 1) and restart.');
-    return json(await uploadSignature(env));
-  }
+  if (method === 'POST' && seg[0] === 'upload' && !seg[1]) return uploadSmall(request, env, url);
+  if (seg[0] === 'upload-mp' && seg[1] && !seg[2]) return uploadMultipart(request, env, url, seg[1]);
+  if (method === 'POST' && seg[0] === 'gp-fetch' && !seg[1]) return googlePhotosFetch(request, env);
+  if (seg[0] === 'import-old') return importOld(request, env, url, seg[1]);
 
   const body = method === 'GET' || method === 'DELETE' ? {} : await readJson(request);
 
@@ -141,7 +142,7 @@ async function getData(request, env) {
   return json({
     site, trips, entries, groups: site.groups, geoCenters, admin,
     loginEnabled: true, auth: authModes(env),
-    cloudName: cloudinaryReady(env) ? env.CLOUDINARY_CLOUD_NAME : '', photosReady: cloudinaryReady(env),
+    photosReady: photosReady(env), resize: env.RESIZE === '1', gpClientId: env.GOOGLE_PHOTOS_CLIENT_ID || '',
   });
 }
 
@@ -284,7 +285,7 @@ async function removeTrip(env, ctx, id, canDeletePhotos) {
   const left = tripContents(trip);
   if (left) throw new HttpError(400, `“${trip.title}” still has ${left} in it. Delete those first, then delete the trip.`);
   await deleteTrip(env, id);
-  if (canDeletePhotos && ctx && ctx.waitUntil) ctx.waitUntil((async () => { for (const p of trip.photos) await destroyPhoto(env, p.publicId, !!p.video); })());
+  if (canDeletePhotos && ctx && ctx.waitUntil) ctx.waitUntil((async () => { for (const p of trip.photos) await destroyPhoto(env, p.publicId); })());
   return json({ ok: true });
 }
 
@@ -486,12 +487,12 @@ async function placeExtra(env, id, pid, what, body) {
   return json(place);
 }
 
-// ---------- photos (already uploaded to Cloudinary by the browser; we record them) ----------
+// ---------- photos (already uploaded to R2 through /api/upload; we record them) ----------
 async function addPhoto(env, id, body) {
   const trip = await loadTrip(env, id);
   if (!trip) throw tripNotFound();
-  const publicId = str(body.publicId, 200);
-  if (!publicId.startsWith(PHOTO_PREFIX) || !/^[\w-]+$/.test(publicId)) throw new HttpError(400, 'That photo id isn’t valid.');
+  const publicId = str(body.publicId, 300);
+  if (!validKey(publicId)) throw new HttpError(400, 'That photo id isn’t valid.');
   if (trip.photos.some((p) => p.publicId === publicId)) return json(trip.photos.find((p) => p.publicId === publicId));
   const dim = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Math.round(Number(v)) : 0);
   const placeId = trip.places.some((p) => p.id === body.placeId) ? body.placeId : null;
@@ -527,6 +528,6 @@ async function removePhoto(env, ctx, id, phid, canDeletePhotos) {
     if (pl.layout) pl.layout.sections.forEach((sec) => { sec.items = sec.items.filter((i) => i.photoId !== photo.id); }); // drop it from the arrangement
   });
   await saveTrip(env, trip);
-  if (canDeletePhotos && ctx && ctx.waitUntil) ctx.waitUntil(destroyPhoto(env, photo.publicId, !!photo.video));
+  if (canDeletePhotos && ctx && ctx.waitUntil) ctx.waitUntil(destroyPhoto(env, photo.publicId));
   return json({ ok: true });
 }

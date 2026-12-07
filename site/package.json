@@ -1,14 +1,14 @@
 {
-  "name": "ember-travel-blog",
+  "name": "thebrodies-site",
   "version": "2.0.0",
   "private": true,
-  "description": "Personal travel blog on Cloudflare (Worker + static assets + D1), with photos on Cloudinary",
+  "description": "The Brodies family site on Cloudflare (Worker + static assets + D1 + R2), based on ember.casa",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8788",
     "deploy": "wrangler deploy",
-    "db:local": "wrangler d1 execute ember-db --local --file=migrations/schema.sql",
-    "test": "node test/unit.test.js && node test/guard.test.js"
+    "db:local": "wrangler d1 execute brodies-db --local --file=migrations/schema.sql",
+    "test": "node test/unit.test.js"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

@@ -1,7 +1,6 @@
 // Run with:  npm test
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { signParams } from '../worker/cloudinary.js';
+import { validKey, newKey, sizeFromBytes } from '../worker/storage.js';
 import { cleanDestinations, centerKey, learnCenters } from '../worker/geo.js';
 import { accessOk, isAdmin, passwordOk, sessionCookie, canView, viewCookie, gateOn, sitePasswordOk } from '../worker/auth.js';
 import { cropVal } from '../worker/util.js';
@@ -12,18 +11,21 @@ async function test(name, fn) {
   catch (err) { console.log('  FAIL', name, '\n      ', err.message); process.exitCode = 1; }
 }
 
-// ---------- Cloudinary signatures ----------
-await test('signature matches the SHA-1 of the sorted parameters + secret', async () => {
-  const params = { timestamp: 1315060510, public_id: 'sample_image', eager: 'w_400,h_300,c_pad|w_260,h_200,c_crop' };
-  const expected = createHash('sha1').update('eager=w_400,h_300,c_pad|w_260,h_200,c_crop&public_id=sample_image&timestamp=1315060510abcd').digest('hex');
-  assert.equal(await signParams(params, 'abcd'), expected);
+// ---------- photo storage (R2) ----------
+await test('photo keys must live under images/ and can’t climb out', () => {
+  assert.ok(validKey('images/2026_oxford/IMG_1.jpg'));
+  assert.ok(!validKey('images/../secret'));
+  assert.ok(!validKey('other/x.jpg'));
+  assert.ok(!validKey('images/a b.jpg'));
 });
-await test('signature matches the example in Cloudinary’s documentation', async () => {
-  const params = { timestamp: 1315060510, public_id: 'sample_image', eager: 'w_400,h_300,c_pad|w_260,h_200,c_crop' };
-  assert.equal(await signParams(params, 'abcd'), 'bfd09f95f331f558cbd1320e67aa8d488770583e');
+await test('new upload keys are cleaned and tagged', () => {
+  const k = newKey('trips/abc 123', 'My Photo (1).HEIC');
+  assert.match(k, /^images\/trips\/abc_123\/My_Photo_1_\.HEIC$|^images\/trips\/abc_123\/My_Photo_1__[0-9a-f]{6}\.HEIC$/);
+  assert.ok(validKey(k));
 });
-await test('empty parameters are left out of the signature', async () => {
-  assert.equal(await signParams({ a: '1', b: '', c: undefined }, 's'), await signParams({ a: '1' }, 's'));
+await test('picture size is read from a PNG header', () => {
+  const b = new Uint8Array(32); b.set([0x89, 0x50, 0x4e, 0x47]); b.set([0, 0, 4, 176], 16); b.set([0, 0, 3, 32], 20);
+  assert.deepEqual(sizeFromBytes(b), { width: 1200, height: 800 });
 });
 
 // ---------- trip locations ----------

@@ -55,7 +55,7 @@ await test('visitors can read the site but are not admins (after the site passwo
     const u = await call('POST', 'unlock', { password: SITE_PASSWORD }, { auth: false });
     ok(u);
     viewCk = u.res.headers.get('set-cookie').split(';')[0];
-    assert.ok(viewCk.startsWith('ember_view='));
+    assert.ok(viewCk.startsWith('brodies_view='));
   } else {
     console.log('        (no SITE_PASSWORD in .dev.vars: the site is public, so the password checks were skipped)');
   }
@@ -76,7 +76,7 @@ await test('a wrong password is refused, the right one logs in', async () => {
   const r = await call('POST', 'login', { password: PASSWORD }, { auth: false });
   ok(r);
   cookie = r.res.headers.get('set-cookie').split(';')[0];
-  assert.ok(cookie.startsWith('ember_sid='));
+  assert.ok(cookie.startsWith('brodies_sid='));
   assert.equal((await call('GET', 'data')).data.admin, true);
 });
 await test('the site password lets people look but not edit; admins do not need it; a forged pass is refused', async () => {
@@ -89,9 +89,9 @@ await test('the site password lets people look but not edit; admins do not need 
     const a = await call('GET', 'data');
     ok(a);
     assert.equal(a.data.admin, true);
-    viewCk = 'ember_view=9999999999999.deadbeef'; // a made-up pass
+    viewCk = 'brodies_view=9999999999999.deadbeef'; // a made-up pass
     ok(await call('GET', 'data', undefined, { auth: false }), 401);
-    viewCk = 'ember_view=' + cookie.split('=')[1]; // the admin cookie's value under the pass cookie's name is not a pass either
+    viewCk = 'brodies_view=' + cookie.split('=')[1]; // the admin cookie's value under the pass cookie's name is not a pass either
     ok(await call('GET', 'data', undefined, { auth: false }), 401);
   } finally {
     viewCk = kept; // never leave a test cookie behind for the next test
@@ -103,13 +103,13 @@ await test('requests that come from another website are blocked', async () => {
 
 await test('create a trip with where it went; positions from the picker are remembered', async () => {
   const r = await call('POST', 'trips', {
-    title: 'API Test Trip', startDate: '2026-05-01', endDate: '2026-05-09', group: 'girls', summary: 'hello',
+    title: 'API Test Trip', startDate: '2026-05-01', endDate: '2026-05-09', group: 'friends', summary: 'hello',
     destinations: [{ country: 'Iceland' }, { country: 'Iceland', city: 'Testville', lat: 64.15, lng: -21.94 }, { country: 'usa', state: 'Zzstate', lat: 31.3, lng: -98.5 }],
   });
   ok(r);
   tripId = r.data.id;
   assert.deepEqual(r.data.destinations, [{ country: 'Iceland', city: 'Testville' }, { country: 'United States', state: 'Zzstate' }]);
-  assert.equal(r.data.group, 'girls');
+  assert.equal(r.data.group, 'friends');
   const d = (await call('GET', 'data')).data;
   assert.deepEqual(d.geoCenters['Iceland||Testville'], { lat: 64.15, lng: -21.94 });
   assert.deepEqual(d.geoCenters['United States|Zzstate'], { lat: 31.3, lng: -98.5 });
@@ -119,7 +119,7 @@ await test('a trip needs a title; an unknown group is dropped', async () => {
   const r = await call('PUT', `trips/${tripId}`, { group: 'no-such-group' });
   ok(r);
   assert.equal(r.data.group, '');
-  await call('PUT', `trips/${tripId}`, { group: 'girls' });
+  await call('PUT', `trips/${tripId}`, { group: 'friends' });
 });
 await test('add a place: its country is looked up', async () => {
   const r = await call('POST', `trips/${tripId}/places`, { name: 'Reykjavik', lat: 64.15, lng: -21.94, date: '2026-05-02', endDate: '2026-05-04' });
@@ -129,16 +129,16 @@ await test('add a place: its country is looked up', async () => {
   ok(await call('POST', `trips/${tripId}/places`, { name: 'No pin' }), 400);
 });
 await test('record photos (as if uploaded); the first becomes the trip cover; bad ids are refused', async () => {
-  const a = await call('POST', `trips/${tripId}/photos`, { publicId: 'ember-aaaaaaaa-0001', width: 4000, height: 3000, placeId });
+  const a = await call('POST', `trips/${tripId}/photos`, { publicId: 'images/test/aaaaaaaa-0001.jpg', width: 4000, height: 3000, placeId });
   ok(a);
   photoA = a.data;
   assert.equal(photoA.placeId, placeId);
-  const b = await call('POST', `trips/${tripId}/photos`, { publicId: 'ember-bbbbbbbb-0002', width: 3000, height: 4000 });
+  const b = await call('POST', `trips/${tripId}/photos`, { publicId: 'images/test/bbbbbbbb-0002.jpg', width: 3000, height: 4000 });
   photoB = b.data;
   assert.equal(photoB.placeId, null);
   ok(await call('POST', `trips/${tripId}/photos`, { publicId: 'someone-elses-photo' }), 400);
-  ok(await call('POST', `trips/${tripId}/photos`, { publicId: 'ember-../../x' }), 400);
-  assert.equal((await call('POST', `trips/${tripId}/photos`, { publicId: 'ember-aaaaaaaa-0001' })).data.id, photoA.id, 'same photo twice is recorded once');
+  ok(await call('POST', `trips/${tripId}/photos`, { publicId: 'images/../../x' }), 400);
+  assert.equal((await call('POST', `trips/${tripId}/photos`, { publicId: 'images/test/aaaaaaaa-0001.jpg' })).data.id, photoA.id, 'same photo twice is recorded once');
   const t = (await call('GET', 'data')).data.trips.find((x) => x.id === tripId);
   assert.equal(t.coverPhotoId, photoA.id);
   assert.equal(t.photos.length, 2);
@@ -159,7 +159,7 @@ await test('captions, notes, covers and crops', async () => {
   assert.deepEqual(pl.cropTile, { x: 10, y: 20 });
 });
 await test('a place’s photo arrangement (order, sizes, crops, sections) is saved and cleaned up', async () => {
-  const c = (await call('POST', `trips/${tripId}/photos`, { publicId: 'ember-cccccccc-0010', placeId })).data;
+  const c = (await call('POST', `trips/${tripId}/photos`, { publicId: 'images/test/cccccccc-0010.jpg', placeId })).data;
   const r = await call('PUT', `trips/${tripId}/places/${placeId}/layout`, { sections: [
     { title: '  Day one ', text: 'Wandered.', items: [
       { photoId: c.id, w: 2, h: 9, crop: { x: 150, y: 20 } },   // too tall -> 3, crop clamped
@@ -182,7 +182,7 @@ await test('a place’s photo arrangement (order, sizes, crops, sections) is sav
   assert.deepEqual(after.layout.sections[0].items.map((i) => i.photoId), [photoA.id], 'a deleted photo leaves the arrangement');
 });
 await test('sections keep their titles and text (even with no photos yet) and photos can move between them', async () => {
-  const d = (await call('POST', `trips/${tripId}/photos`, { publicId: 'ember-dddddddd-0011', placeId })).data;
+  const d = (await call('POST', `trips/${tripId}/photos`, { publicId: 'images/test/dddddddd-0011.jpg', placeId })).data;
   const r = await call('PUT', `trips/${tripId}/places/${placeId}/layout`, { sections: [
     { id: 'sec-morning', title: ' Morning ', text: 'Slow start.', items: [{ photoId: photoA.id, w: 2, h: 1 }] },
     { title: 'Evening', text: '', items: [] },                                   // a titled section with no photos yet is kept
@@ -209,28 +209,18 @@ await test('deleting a photo tidies up covers; deleting a place keeps its photos
   let t = (await call('GET', 'data')).data.trips.find((x) => x.id === tripId);
   assert.equal(t.places[0].coverPhotoId, null);
   assert.equal(t.photos.length, 1);
-  await call('POST', `trips/${tripId}/photos`, { publicId: 'ember-cccccccc-0003', placeId });
+  await call('POST', `trips/${tripId}/photos`, { publicId: 'images/test/cccccccc-0003.jpg', placeId });
   ok(await call('DELETE', `trips/${tripId}/places/${placeId}`));
   t = (await call('GET', 'data')).data.trips.find((x) => x.id === tripId);
   assert.equal(t.places.length, 0);
   assert.ok(t.photos.every((p) => p.placeId === null));
 });
-await test('the upload signature is produced for the browser (or a clear message if Cloudinary keys are missing)', async () => {
-  const r = await call('POST', 'uploadsign', {});
-  if ((await call('GET', 'data', undefined, { auth: false })).data.photosReady === false) {
-    assert.equal(r.status, 500);
-    assert.match(r.data.error, /Cloudinary/);
-    console.log('        (Cloudinary keys are placeholders in .dev.vars, so the signature itself was not checked)');
-    return;
-  }
-  ok(r);
-  assert.match(r.data.public_id, /^ember-[0-9a-f-]{36}$/);
-  assert.match(r.data.signature, /^[0-9a-f]{40}$/);
-  assert.ok(r.data.cloudName);
-  assert.ok(r.data.timestamp > 1700000000);
-  assert.equal(r.data.apiSecret, undefined, 'the secret must never be sent to the browser');
-  const secret = (devVars.match(/^CLOUDINARY_API_SECRET=(.*)$/m) || [])[1]?.trim();
-  assert.ok(!secret || !JSON.stringify((await call('GET', 'data', undefined, { auth: false })).data).includes(secret), 'the secret must not appear in public data');
+await test('a small upload goes into storage and can be read back', async () => {
+  const r = await fetch(BASE + '/api/upload?folder=test&name=t.txt', { method: 'POST', headers: { 'Content-Type': 'text/plain', ...(cookie ? { cookie } : {}) }, body: 'hello' });
+  const d = await r.json();
+  assert.equal(r.status, 200, JSON.stringify(d));
+  assert.match(d.publicId, /^images\/test\/t_[0-9a-f]{6}\.txt$/);
+  assert.equal(await (await fetch(BASE + '/' + d.publicId)).text(), 'hello');
 });
 await test('the map key and site title can be edited', async () => {
   const key = (await call('GET', 'data')).data.groups;
@@ -258,8 +248,8 @@ await test('extra sections: add a section, entries, photos (fake ids), arrange, 
   const d0 = (await call('GET', 'data')).data;
   assert.ok(Array.isArray(d0.entries));
   const areas = d0.site.areas;
-  assert.ok(areas.some((a) => a.type === 'travel') && areas.some((a) => a.id === 'year-wrapped') && areas.some((a) => a.id === 'projects'));
-  for (const [m, p, b] of [['PUT', 'areas', { areas }], ['POST', 'entries', { area: 'projects', title: 'x' }], ['PUT', 'areas/projects/order', { ids: [] }]]) ok(await call(m, p, b, { auth: false }), 401);
+  assert.ok(areas.some((a) => a.type === 'travel') && areas.some((a) => a.id === 'cocktails') && areas.some((a) => a.id === 'books'));
+  for (const [m, p, b] of [['PUT', 'areas', { areas }], ['POST', 'entries', { area: 'books', title: 'x' }], ['PUT', 'areas/books/order', { ids: [] }]]) ok(await call(m, p, b, { auth: false }), 401);
   // a new section
   const added = await call('PUT', 'areas', { areas: [...areas, { title: 'Recipes Test', type: 'long' }] });
   ok(added);
@@ -269,16 +259,16 @@ await test('extra sections: add a section, entries, photos (fake ids), arrange, 
   ok(await call('PUT', 'areas', { areas: [...areas, { title: '' }] }), 400);
   // entries
   ok(await call('POST', 'entries', { area: 'travels', title: 'x' }), 400);
-  ok(await call('POST', 'entries', { area: 'projects', title: '  ' }), 400);
-  const e1 = (await call('POST', 'entries', { area: 'year-wrapped', title: 'Test 2099', year: 2099, summary: 'sum' })).data;
+  ok(await call('POST', 'entries', { area: 'books', title: '  ' }), 400);
+  const e1 = (await call('POST', 'entries', { area: 'cocktails', title: 'Test 2099', year: 2099, summary: 'sum' })).data;
   const e2 = (await call('POST', 'entries', { area: 'recipes-test', title: 'First' })).data;
   const e3 = (await call('POST', 'entries', { area: 'recipes-test', title: 'Second' })).data;
   assert.equal(e1.year, 2099); assert.deepEqual(e1.photos, []);
   assert.equal((await call('PUT', 'entries/' + e1.id, { title: 'Test 2099 b', summary: 'new' })).data.title, 'Test 2099 b');
   // photos use fake ids only (never a real one), and the first becomes the cover
-  ok(await call('POST', 'entries/' + e1.id + '/photos', { publicId: 'not-ember-1' }), 400);
-  const pa = (await call('POST', 'entries/' + e1.id + '/photos', { publicId: 'ember-faketest-ea1', width: 800, height: 600 })).data;
-  const pb = (await call('POST', 'entries/' + e1.id + '/photos', { publicId: 'ember-faketest-eb2', width: 600, height: 800 })).data;
+  ok(await call('POST', 'entries/' + e1.id + '/photos', { publicId: 'not-images-1' }), 400);
+  const pa = (await call('POST', 'entries/' + e1.id + '/photos', { publicId: 'images/test/faketest-ea1.jpg', width: 800, height: 600 })).data;
+  const pb = (await call('POST', 'entries/' + e1.id + '/photos', { publicId: 'images/test/faketest-eb2.jpg', width: 600, height: 800 })).data;
   let e = (await call('GET', 'data')).data.entries.find((x) => x.id === e1.id);
   assert.equal(e.coverPhotoId, pa.id);
   assert.equal((await call('PUT', 'entries/' + e1.id, { coverPhotoId: pb.id, cropTile: { x: 10, y: 20 } })).data.coverPhotoId, pb.id);
@@ -305,7 +295,7 @@ await test('extra sections: add a section, entries, photos (fake ids), arrange, 
   ok(await call('PUT', 'areas', { areas: await without(g.id) })); // an empty gallery goes
   g = (await call('PUT', 'areas', { areas: [...(await cur()), { title: 'Gallery Test', type: 'gallery' }] })).data.find((a) => a.title === 'Gallery Test');
   const ge = (await call('POST', 'entries', { area: g.id, title: 'Gallery Test' })).data;
-  ok(await call('POST', 'entries/' + ge.id + '/photos', { publicId: 'ember-faketest-gal1', width: 800, height: 600 }));
+  ok(await call('POST', 'entries/' + ge.id + '/photos', { publicId: 'images/test/faketest-gal1.jpg', width: 800, height: 600 }));
   ok(await call('PUT', 'areas', { areas: await without(g.id) }), 400); // with photos it stays
   ok(await call('DELETE', 'entries/' + ge.id));
   ok(await call('PUT', 'areas', { areas: await without(g.id) }));
@@ -321,8 +311,8 @@ await test('extra sections: add a section, entries, photos (fake ids), arrange, 
   ok(await call('DELETE', 'entries/' + e1.id), 404);
 });
 await test('text blocks and sub-sections are kept; a text block holds no photos', async () => {
-  const e = (await call('POST', 'entries', { area: 'projects', title: 'ZZ layout test' })).data;
-  const p = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'ember-faketest-lv1', width: 10, height: 10 })).data;
+  const e = (await call('POST', 'entries', { area: 'books', title: 'ZZ layout test' })).data;
+  const p = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'images/test/faketest-lv1.jpg', width: 10, height: 10 })).data;
   const lay = (await call('PUT', 'entries/' + e.id + '/layout', { sections: [
     { id: 'sec-main', title: 'Main', items: [{ photoId: p.id }] },
     { id: 'sec-sub', title: 'Sub', level: 2, items: [] },
@@ -333,8 +323,8 @@ await test('text blocks and sub-sections are kept; a text block holds no photos'
   ok(await call('DELETE', 'entries/' + e.id));
 });
 await test('text boxes in a photo grid are kept, cleaned and survive photo deletes', async () => {
-  const e = (await call('POST', 'entries', { area: 'projects', title: 'ZZ textbox test' })).data;
-  const p = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'ember-faketest-tb1', width: 10, height: 10 })).data;
+  const e = (await call('POST', 'entries', { area: 'books', title: 'ZZ textbox test' })).data;
+  const p = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'images/test/faketest-tb1.jpg', width: 10, height: 10 })).data;
   const lay = (await call('PUT', 'entries/' + e.id + '/layout', { sections: [{ id: 'sec-tb', items: [
     { textId: 'box-1', text: 'Hello <b>there</b>', w: 5, h: 2 }, { photoId: p.id }, { textId: 'box-1', text: 'dup' }, { textId: 'box-2', text: '   ' }, { textId: 'x', text: 'short id' },
   ] }] })).data;
@@ -351,7 +341,7 @@ await test('a section can move to another place of the same trip, photos include
   const a = (await call('POST', 'trips/' + t.id + '/places', { name: 'ZZ Kyoto', lat: 35, lng: 135 })).data;
   const b = (await call('POST', 'trips/' + t.id + '/places', { name: 'ZZ Tokyo', lat: 35.6, lng: 139.7 })).data;
   const ph = [];
-  for (const n of ['m1', 'm2', 'm3']) ph.push((await call('POST', 'trips/' + t.id + '/photos', { publicId: 'ember-faketest-' + n, width: 10, height: 10, placeId: a.id })).data);
+  for (const n of ['m1', 'm2', 'm3']) ph.push((await call('POST', 'trips/' + t.id + '/photos', { publicId: 'images/test/faketest-.jpg' + n, width: 10, height: 10, placeId: a.id })).data);
   const sec = { id: 'sec-moved', title: 'Temples', items: [{ photoId: ph[0].id }, { photoId: ph[1].id }, { textId: 'tx-1234', text: 'hi' }] };
   const stay = { id: 'sec-stay', title: 'Food', items: [{ photoId: ph[2].id }] };
   const body = { fromPlace: a.id, toPlace: b.id, photoIds: [ph[0].id, ph[1].id, ph[2].id.replace(/./, 'x')], fromSections: [stay], toSections: [sec] };
@@ -371,8 +361,8 @@ await test('extra sections on a trip page (Food): create, photos, notes, layout,
   ok(await call('POST', 'trips/' + t.id + '/extras', { title: '  ' }), 400);
   const ex = (await call('POST', 'trips/' + t.id + '/extras', { title: 'Food' })).data;
   assert.equal(ex.title, 'Food');
-  const p1 = (await call('POST', 'trips/' + t.id + '/photos', { publicId: 'ember-faketest-x1', width: 5, height: 5, extraId: ex.id })).data;
-  const p2 = (await call('POST', 'trips/' + t.id + '/photos', { publicId: 'ember-faketest-x2', width: 5, height: 5, placeId: pl.id })).data;
+  const p1 = (await call('POST', 'trips/' + t.id + '/photos', { publicId: 'images/test/faketest-x1.jpg', width: 5, height: 5, extraId: ex.id })).data;
+  const p2 = (await call('POST', 'trips/' + t.id + '/photos', { publicId: 'images/test/faketest-x2.jpg', width: 5, height: 5, placeId: pl.id })).data;
   assert.equal(p1.extraId, ex.id); assert.equal(p1.placeId, null);
   assert.equal((await call('PUT', 'trips/' + t.id + '/extras/' + ex.id, { title: 'Food & drink' })).data.title, 'Food & drink');
   assert.equal((await call('PUT', 'trips/' + t.id + '/extras/' + ex.id + '/notes', { notes: 'Ramen!' })).data.notes, 'Ramen!');
@@ -421,34 +411,34 @@ await test('parts of a trip (Japan, Vietnam): places and sections can belong to 
 });
 await test('a photo can be rotated (trip photos and entry photos); only quarter turns are kept', async () => {
   const t = (await call('POST', 'trips', { title: 'ZZ rotate test' })).data;
-  const p = (await call('POST', 'trips/' + t.id + '/photos', { publicId: 'ember-faketest-rot1', width: 4, height: 3 })).data;
+  const p = (await call('POST', 'trips/' + t.id + '/photos', { publicId: 'images/test/faketest-rot1.jpg', width: 4, height: 3 })).data;
   assert.equal((await call('PUT', 'trips/' + t.id + '/photos/' + p.id, { rotate: 90 })).data.rotate, 90);
   assert.equal((await call('PUT', 'trips/' + t.id + '/photos/' + p.id, { rotate: 100 })).data.rotate, 90);   // rounds to the nearest quarter turn
   assert.equal((await call('PUT', 'trips/' + t.id + '/photos/' + p.id, { rotate: -90 })).data.rotate, 270);
   assert.equal((await call('PUT', 'trips/' + t.id + '/photos/' + p.id, { rotate: 'abc' })).data.rotate, 0);
   ok(await dropTrip(t.id));
-  const e = (await call('POST', 'entries', { area: 'projects', title: 'ZZ rotate entry' })).data;
-  const q = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'ember-faketest-rot2', width: 4, height: 3 })).data;
+  const e = (await call('POST', 'entries', { area: 'books', title: 'ZZ rotate entry' })).data;
+  const q = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'images/test/faketest-rot2.jpg', width: 4, height: 3 })).data;
   assert.equal((await call('PUT', 'entries/' + e.id + '/photos/' + q.id, { rotate: 180 })).data.rotate, 180);
   ok(await call('DELETE', 'entries/' + e.id));
 });
 await test('a photo tile keeps its zoom-in (100% to 300%)', async () => {
-  const e = (await call('POST', 'entries', { area: 'projects', title: 'ZZ zoom test' })).data;
-  const p = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'ember-faketest-zm1', width: 4, height: 3 })).data;
+  const e = (await call('POST', 'entries', { area: 'books', title: 'ZZ zoom test' })).data;
+  const p = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'images/test/faketest-zm1.jpg', width: 4, height: 3 })).data;
   const z = async (v) => (await call('PUT', 'entries/' + e.id + '/layout', { sections: [{ id: 'sec-zm', items: [{ photoId: p.id, zoom: v }] }] })).data.sections[0].items[0].zoom;
   assert.equal(await z(1.5), 1.5); assert.equal(await z(99), 3); assert.equal(await z(0.5), 1); assert.equal(await z('x'), 1);
   ok(await call('DELETE', 'entries/' + e.id));
 });
 await test('a video is recorded like a photo, flagged as a video', async () => {
-  const e = (await call('POST', 'entries', { area: 'projects', title: 'ZZ video test' })).data;
-  const v = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'ember-faketest-vid1', width: 1920, height: 1080, video: true })).data;
-  const p = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'ember-faketest-vid2', width: 4, height: 3 })).data;
+  const e = (await call('POST', 'entries', { area: 'books', title: 'ZZ video test' })).data;
+  const v = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'images/test/faketest-vid1.jpg', width: 1920, height: 1080, video: true })).data;
+  const p = (await call('POST', 'entries/' + e.id + '/photos', { publicId: 'images/test/faketest-vid2.jpg', width: 4, height: 3 })).data;
   assert.equal(v.video, true); assert.equal(p.video, undefined);
   ok(await call('DELETE', 'entries/' + e.id)); // (local copy never deletes from Cloudinary)
 });
 await test('cover photos zoom in, a part has its own cover, and a front-page card can use any photo or a new one', async () => {
   const t = (await call('POST', 'trips', { title: 'ZZ cover test' })).data;
-  const p = (await call('POST', 'trips/' + t.id + '/photos', { publicId: 'ember-faketest-cv1', width: 4, height: 3 })).data;
+  const p = (await call('POST', 'trips/' + t.id + '/photos', { publicId: 'images/test/faketest-cv1.jpg', width: 4, height: 3 })).data;
   const put = async (crop) => (await call('PUT', 'trips/' + t.id, { coverPhotoId: p.id, cropTile: crop })).data.cropTile;
   assert.deepEqual(await put({ x: 20, y: 30, z: 2 }), { x: 20, y: 30, z: 2 });
   assert.deepEqual(await put({ x: 20, y: 30, z: 99 }), { x: 20, y: 30, z: 3 });
@@ -466,27 +456,27 @@ await test('cover photos zoom in, a part has its own cover, and a front-page car
   ok(await dropTrip(t.id));
   // a card on the front page
   const areas = (await call('GET', 'data')).data.site.areas;
-  ok(await call('PUT', 'areas/projects/cover', { photoId: 'abcd1234', crop: { x: 5, y: 6, z: 2 } }));
-  let site = (await call('GET', 'data')).data.site.areas.find((a) => a.id === 'projects');
+  ok(await call('PUT', 'areas/books/cover', { photoId: 'abcd1234', crop: { x: 5, y: 6, z: 2 } }));
+  let site = (await call('GET', 'data')).data.site.areas.find((a) => a.id === 'books');
   assert.deepEqual(site.cover, { photoId: 'abcd1234', crop: { x: 5, y: 6, z: 2 } });
-  ok(await call('PUT', 'areas/projects/cover', { publicId: 'ember-faketest-card1', width: 800, height: 600 }));
-  site = (await call('GET', 'data')).data.site.areas.find((a) => a.id === 'projects');
-  assert.equal(site.cover.publicId, 'ember-faketest-card1');
-  ok(await call('PUT', 'areas/projects/cover', { publicId: 'someone-elses' }), 400);
+  ok(await call('PUT', 'areas/books/cover', { publicId: 'images/test/faketest-card1.jpg', width: 800, height: 600 }));
+  site = (await call('GET', 'data')).data.site.areas.find((a) => a.id === 'books');
+  assert.equal(site.cover.publicId, 'images/test/faketest-card1.jpg');
+  ok(await call('PUT', 'areas/books/cover', { publicId: 'someone-elses' }), 400);
   ok(await call('PUT', 'areas/nope/cover', { clear: true }), 404);
-  ok(await call('PUT', 'areas/projects/cover', { photoId: 'abcd1234' }, { auth: false }), 401);
+  ok(await call('PUT', 'areas/books/cover', { photoId: 'abcd1234' }, { auth: false }), 401);
   ok(await call('PUT', 'areas', { areas }));   // saving the sections keeps the card's photo
-  site = (await call('GET', 'data')).data.site.areas.find((a) => a.id === 'projects');
+  site = (await call('GET', 'data')).data.site.areas.find((a) => a.id === 'books');
   assert.ok(site.cover, 'renaming or reordering sections keeps the chosen card photo');
-  ok(await call('PUT', 'areas/projects/cover', { clear: true }));
-  assert.ok(!(await call('GET', 'data')).data.site.areas.find((a) => a.id === 'projects').cover);
+  ok(await call('PUT', 'areas/books/cover', { clear: true }));
+  assert.ok(!(await call('GET', 'data')).data.site.areas.find((a) => a.id === 'books').cover);
 });
 await test('the photo inbox: photos with no place can be sorted into a place or a section', async () => {
   const tr = (await call('POST', 'trips', { title: 'Inbox Test', startDate: '2026-01-01' })).data;
   const pl = (await call('POST', `trips/${tr.id}/places`, { name: 'Somewhere', lat: 10, lng: 10 })).data;
   const ex = (await call('POST', `trips/${tr.id}/extras`, { title: 'Food' })).data;
-  const a = (await call('POST', `trips/${tr.id}/photos`, { publicId: 'ember-faketest-in1', width: 800, height: 600 })).data;
-  const b = (await call('POST', `trips/${tr.id}/photos`, { publicId: 'ember-faketest-in2', width: 800, height: 600 })).data;
+  const a = (await call('POST', `trips/${tr.id}/photos`, { publicId: 'images/test/faketest-in1.jpg', width: 800, height: 600 })).data;
+  const b = (await call('POST', `trips/${tr.id}/photos`, { publicId: 'images/test/faketest-in2.jpg', width: 800, height: 600 })).data;
   assert.equal(a.placeId, null); assert.equal(a.extraId, null);
   ok(await call('PUT', `trips/${tr.id}/sort-photos`, { photoIds: [a.id], toId: 'nope' }), 400);
   ok(await call('PUT', `trips/${tr.id}/sort-photos`, { photoIds: [a.id], toId: pl.id }, { auth: false }), 401);

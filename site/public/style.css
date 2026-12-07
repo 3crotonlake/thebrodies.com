@@ -390,3 +390,23 @@ label.check input { width: auto; margin-top: 4px; }
 .inb.on .inb-ck { display: block; }
 .inb-open { position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; font-size: .85rem; line-height: 24px; text-align: center; }
 .inb.isvid::after { content: '▶'; position: absolute; left: 6px; bottom: 5px; color: #fff; font-size: .8rem; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+
+/* "+ Add photos": choose this device or Google Photos */
+.pick-src { display: grid; gap: 10px; margin: 16px 0 8px; }
+.pick-src button { padding: 14px 18px; font-size: 1rem; text-align: left; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* roomy writing boxes: grow with the text, ⤢ opens a big editor */
+.roomy { position: relative; }
+.roomy textarea { overflow-y: hidden; resize: none; padding-right: 44px; font-size: 1rem; line-height: 1.65; color: var(--ink); }
+.roomy-pop { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; padding: 0; border-radius: 8px; font-size: 1rem; line-height: 1; background: var(--card); color: var(--muted, #777); }
+.roomy-pop:hover { color: var(--accent); }
+.modal.modal-big { max-width: 980px; height: 88vh; display: flex; flex-direction: column; }
+.modal.modal-big .big-text { flex: 1; min-height: 0; resize: none; font-size: 1.05rem; line-height: 1.7; padding: 14px 16px; }
+
+/* import from the old site */
+.imp-list { max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 12px 0; }
+.modal label.imp-row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-weight: 400; }
+.modal label.imp-row input { width: auto; margin: 0; }
+.imp-log { max-height: 30vh; overflow: auto; background: var(--bg); padding: 10px; border-radius: 8px; font-size: .82rem; white-space: pre-wrap; }
+.notes-box .roomy { max-width: 760px; }

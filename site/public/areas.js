@@ -48,7 +48,7 @@ function areaCoverModal(a) {
     poolHint: ' to this section',
     current: photo || null,
     crop: own ? crop : null,
-    upload: async (file) => { const r = await uploadAsset(file); return { id: 'asset-' + r.publicId, asset: true, ...r }; },
+    upload: async (file) => { const r = await uploadAsset(file, null); return { id: 'asset-' + r.publicId, asset: true, ...r }; },
     onSave: (p, c) => api(`/api/areas/${a.id}/cover`, { method: 'PUT', json: p.asset ? { publicId: p.publicId, width: p.width, height: p.height, video: !!p.video, crop: c } : { photoId: p.id, crop: c } }),
     onAuto: a.cover ? () => api(`/api/areas/${a.id}/cover`, { method: 'PUT', json: { clear: true } }) : null,
   });

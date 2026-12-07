@@ -7,20 +7,20 @@ import { HttpError } from './util.js';
 // (e.g. one per year); "long" = one long page with every entry stacked. More can be added from the website.
 export const DEFAULT_AREAS = [
   { id: 'travels', title: 'Our Travels', type: 'travel', itemLabel: 'Trip' },
-  { id: 'year-wrapped', title: 'Year Wrapped', type: 'pages', itemLabel: 'Year' },
-  { id: 'projects', title: 'Travis’ Projects', type: 'long', itemLabel: 'Project' },
+  { id: 'cocktails', title: 'Cocktails', type: 'pages', itemLabel: 'Cocktail' },
+  { id: 'books', title: 'My Books', type: 'pages', itemLabel: 'Book' },
 ];
 
 export const DEFAULT_SITE = {
-  title: 'The Ember’s',
-  tagline: 'Places we have been, and the stories that go with them.',
+  title: 'The Brodies',
+  tagline: 'Adventures around the world',
   areas: DEFAULT_AREAS,
   groups: [
-    { id: 'embers', name: 'Ember’s', color: '#e0701f' },
     { id: 'brodie', name: 'Brodie Family', color: '#2f7f86' },
-    { id: 'girls', name: 'Girls', color: '#d1477a' },
-    { id: 'travis', name: 'Travis', color: '#3a86c8' },
-    { id: 'charlotte', name: 'Charlotte', color: '#7a4fb5' },
+    { id: 'evan-caroline', name: 'Evan & Caroline', color: '#8b3a2a' },
+    { id: 'friends', name: 'With Friends', color: '#c9a84c' },
+    { id: 'evan', name: 'Evan', color: '#3a86c8' },
+    { id: 'caroline', name: 'Caroline', color: '#d1477a' },
   ],
 };
 
