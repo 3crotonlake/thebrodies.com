@@ -222,40 +222,44 @@ const peopleOf = (t) => (t.people || []).map((id) => (state.people || []).find((
 const tripYear = (t) => (t.startDate || t.endDate || '').slice(0, 4) || 'Undated';
 
 // ---------- home ----------
+// a trip that hasn't started yet is a plan: listed under "Coming up", gray pin, not counted in the totals
+const todayStr = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const isPlanned = (t) => !!t.startDate && t.startDate > todayStr();
 function yearGroups(trips) {
   const g = new Map();
   for (const t of trips) {
-    const y = tripYear(t);
+    const y = isPlanned(t) ? 'Coming up' : tripYear(t);
     if (!g.has(y)) g.set(y, []);
     g.get(y).push(t);
   }
-  const rank = (y) => (y === 'Undated' ? '0000' : y); // undated trips go last
+  const rank = (y) => (y === 'Coming up' ? '9999' : y === 'Undated' ? '0000' : y); // plans first, undated trips last
   return [...g.entries()].sort((a, b) => rank(b[0]).localeCompare(rank(a[0])))
-    .map(([y, list]) => [y, list.sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''))]);
+    .map(([y, list]) => [y, y === 'Coming up' ? list.sort((a, b) => a.startDate.localeCompare(b.startDate)) : list.sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''))]);
 }
 
 function renderHome() {
   const trips = sortedTrips();
-  const countryList = [...new Set(state.trips.flatMap((t) => tripDests(t).map((d) => d.country)))]
+  const done = state.trips.filter((t) => !isPlanned(t));
+  const countryList = [...new Set(done.flatMap((t) => tripDests(t).map((d) => d.country)))]
     .sort((a, b) => a.localeCompare(b));
   const countries = countryList.length;
   $('#app').innerHTML = `
     <div class="wrap">
       <section class="hero">
         <h1>${esc((areaList().find((a) => a.type === 'travel') || {}).title || state.site.title)}</h1>
-        <div class="stats"><div><b>${trips.length}</b><span>Trips</span></div><div class="${countries ? 'hasTip' : ''}" ${countries ? 'tabindex="0"' : ''}><b>${countries}</b><span>Countries</span>
+        <div class="stats"><div><b>${done.length}</b><span>Trips</span></div><div class="${countries ? 'hasTip' : ''}" ${countries ? 'tabindex="0"' : ''}><b>${countries}</b><span>Countries</span>
           ${countries ? `<ul class="tip" role="tooltip">${countryList.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` : ''}</div></div>
       </section>
       <div class="mapwho"><div id="map" class="map"></div><aside class="who" id="who"></aside></div>
       <div class="section-head"><h2>Trips</h2>${state.admin ? '<button class="primary" id="newTrip">+ New trip</button>' : ''}</div>
       ${trips.length ? yearGroups(trips).map(([year, list]) => `
-        <section class="year"><h3 class="year-h">${esc(year)}</h3><div class="year-n">${list.length} trip${list.length > 1 ? 's' : ''}</div>
+        <section class="year${year === 'Coming up' ? ' upcoming' : ''}"><h3 class="year-h">${esc(year)}</h3><div class="year-n">${list.length} trip${list.length > 1 ? 's' : ''}</div>
         <div class="tiles">${list.map((t) => {
           const c = coverOf(t);
-          const sub = fmtRangeNoYear(t.startDate, t.endDate); // the year heading already says the year
+          const sub = isPlanned(t) ? fmtRange(t.startDate, t.endDate) : fmtRangeNoYear(t.startDate, t.endDate); // the year heading already says the year
           return `<div class="tilewrap" data-id="${esc(t.id)}"><a class="tile" href="#/trip/${t.id}">
             <div class="timg zcov" style="${c ? zcov(c, t.cropTile) : ''}"></div>
-            <div class="tt">${esc(t.title)}</div><div class="ts">${esc(sub)}</div></a>${state.admin ? `<button type="button" class="tile-edit" data-edit="${t.id}" title="Edit this trip" aria-label="Edit ${esc(t.title)}">✎</button>` : ''}</div>`;
+            <div class="tt">${esc(t.title)}</div><div class="ts">${esc(sub)}</div></a>${isPlanned(t) ? '<span class="planned">Planned</span>' : ''}${state.admin ? `<button type="button" class="tile-edit" data-edit="${t.id}" title="Edit this trip" aria-label="Edit ${esc(t.title)}">✎</button>` : ''}</div>`;
         }).join('')}</div></section>`).join('') : `<div class="empty">No trips yet.${state.admin ? ' Click “+ New trip” to add your first one.' : ''}</div>`}
     </div>`;
 
@@ -276,8 +280,8 @@ function renderHome() {
       const c = state.geoCenters?.[k]; // looked up from OpenStreetMap when the trip is saved
       if (!c) continue;
       pts.push([c.lat, c.lng]);
-      L.marker([c.lat, c.lng], { icon: pinIcon() }).addTo(pinLayer)
-        .bindPopup(`<b>${esc(d.city || d.state || d.country)}</b>${d.city || d.state ? ' <span class="meta">· ' + esc([d.city ? d.state : '', d.city || d.state ? d.country : ''].filter(Boolean).join(', ') || d.country) + '</span>' : ''}${trips.map((t) => { const who = peopleOf(t).map((p) => p.name).join(', '); return `<br><a href="#/trip/${t.id}">${esc(t.title)}</a>${who ? ` <span class="meta">· ${esc(who)}</span>` : ''}${state.admin ? ` <a href="#" class="popedit" data-edit="${t.id}">✎ Edit</a>` : ''}`; }).join('')}`);
+      L.marker([c.lat, c.lng], { icon: pinIcon(trips.every(isPlanned) ? '#9a958c' : undefined) }).addTo(pinLayer)
+        .bindPopup(`<b>${esc(d.city || d.state || d.country)}</b>${d.city || d.state ? ' <span class="meta">· ' + esc([d.city ? d.state : '', d.city || d.state ? d.country : ''].filter(Boolean).join(', ') || d.country) + '</span>' : ''}${trips.map((t) => { const who = peopleOf(t).map((p) => p.name).join(', '); return `<br><a href="#/trip/${t.id}">${esc(t.title)}</a>${isPlanned(t) ? ' <span class="meta">(planned)</span>' : ''}${who ? ` <span class="meta">· ${esc(who)}</span>` : ''}${state.admin ? ` <a href="#" class="popedit" data-edit="${t.id}">✎ Edit</a>` : ''}`; }).join('')}`);
     }
     return pts;
   };

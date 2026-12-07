@@ -516,3 +516,6 @@ label.check input { width: auto; margin-top: 4px; }
 .whochk input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; }
 .whochk:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .whochk:has(input:checked) { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* trips that haven't happened yet */
+.tilewrap .planned { position: absolute; top: 8px; left: 8px; background: rgba(255,255,255,.92); color: var(--ink); font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; pointer-events: none; }
+section.year.upcoming .year-h { color: var(--accent); }
