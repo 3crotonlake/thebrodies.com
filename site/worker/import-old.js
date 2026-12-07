@@ -35,6 +35,7 @@ export async function importOld(request, env, url, what) {
   if (request.method === 'POST' && what === 'trip') return json(await importTrip(env, kv, str(url.searchParams.get('slug'), 120), url.searchParams.get('force') === '1'));
   if (request.method === 'POST' && what === 'cocktails') return json(await importCocktails(env, kv));
   if (request.method === 'GET' && what === 'pinless') return json(await pinless(env));
+  if (request.method === 'POST' && what === 'set-pins') return json(await setPins(env, await request.json().catch(() => ({}))));
   if (request.method === 'POST' && what === 'fix-pins') return json(await fixPins(env, str(url.searchParams.get('id'), 80)));
   throw new HttpError(404, 'Not found.');
 }
@@ -225,4 +226,27 @@ async function fixPins(env, id) {
   }
   await saveTrip(env, trip);
   return { title: trip.title, fixed, guessed, still: trip.places.filter(noPin).map((p) => p.name) };
+}
+
+// Set pins from a list: [{ tripId, placeId, q }] — each place's pin moves to the first search result for q ("Córdoba, Spain").
+async function setPins(env, body) {
+  const items = (Array.isArray(body.items) ? body.items : []).slice(0, 25);
+  const byTrip = new Map();
+  const out = [];
+  for (const it of items) {
+    const q = str(it && it.q, 200), tid = str(it && it.tripId, 80), pid = str(it && it.placeId, 80);
+    if (!q || !tid || !pid) continue;
+    if (!byTrip.has(tid)) byTrip.set(tid, await loadTrip(env, tid));
+    const trip = byTrip.get(tid);
+    const place = trip && trip.places.find((p) => p.id === pid);
+    if (!place) { out.push({ q, ok: false, why: 'place not found' }); continue; }
+    let hit = null;
+    try { hit = (await destSearch(q))[0] || null; } catch {}
+    await sleep(1100);
+    if (!hit) { out.push({ name: place.name, q, ok: false, why: 'no match' }); continue; }
+    Object.assign(place, { lat: hit.lat, lng: hit.lng, country: hit.country, state: hit.state || '' });
+    out.push({ name: place.name, q, ok: true, where: [hit.city, hit.state, hit.country].filter(Boolean).join(', ') });
+  }
+  for (const trip of byTrip.values()) if (trip) await saveTrip(env, trip);
+  return { results: out };
 }

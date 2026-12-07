@@ -415,3 +415,6 @@ label.check input { width: auto; margin-top: 4px; }
 .pin-row:hover { border-color: var(--accent); }
 .pin-row.odd { background: #fbeee8; }
 .pin-why { color: #b5452b; }
+/* wider reading and writing column for notes and descriptions */
+.place-notes, .summary, .psec-text, .notes-box .roomy, .notes-box textarea { max-width: 980px; }
+.roomy textarea { overflow-y: hidden !important; }

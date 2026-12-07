@@ -1946,9 +1946,11 @@ window.addEventListener('hashchange', () => { route(); window.scrollTo(0, 0); })
     b.type = 'button'; b.className = 'roomy-pop'; b.title = 'Open in a big editor'; b.setAttribute('aria-label', 'Open in a big editor'); b.textContent = '⤢';
     b.onclick = (e) => { e.preventDefault(); openBig(ta); };
     wrap.appendChild(b);
-    requestAnimationFrame(() => grow(ta));
+    requestAnimationFrame(() => grow(ta)); setTimeout(() => grow(ta), 300);
   };
   document.addEventListener('input', (e) => { if (e.target.tagName === 'TEXTAREA') grow(e.target); });
+  document.addEventListener('focusin', (e) => { if (e.target.tagName === 'TEXTAREA') grow(e.target); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => document.querySelectorAll('textarea[data-roomy]').forEach(grow));
   window.addEventListener('resize', () => document.querySelectorAll('textarea[data-roomy]').forEach(grow));
   new MutationObserver(() => document.querySelectorAll('textarea:not([data-roomy])').forEach(enhance))
     .observe(document.body, { childList: true, subtree: true });
@@ -2036,11 +2038,49 @@ function reviewPins() {
     <div class="imp-list pin-list">${rows.map((r, i) => `<button type="button" class="pin-row${r.why ? ' odd' : ''}" data-i="${i}">
       <span><b>${esc(r.p.name)}</b> <span class="meta">· ${esc(r.t.title)}</span></span>
       <span class="meta">${esc(r.p.country || '—')}${r.why ? ` · <span class="pin-why">${esc(r.why)}</span>` : ''}</span></button>`).join('')}</div>
-    <div class="btns"><button type="button" data-close>Close</button></div>`);
+    <div class="btns"><button type="button" id="pinCopy" title="Copy every place as a list you can edit (or send to Claude)">Copy list</button><button type="button" id="pinPaste">Set pins from a list</button><button type="button" data-close>Close</button></div>`);
+  m.el.querySelector('#pinCopy').onclick = async () => {
+    const text = rows.map((r) => `${r.t.title} › ${r.p.name} = ${r.p.country || '?'}${r.why ? '   (odd: ' + r.why + ')' : ''}   [${r.t.id}/${r.p.id}]`).join('\n');
+    try { await navigator.clipboard.writeText(text); toast('List copied — paste it into a message or a document'); }
+    catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('List copied'); }
+  };
+  m.el.querySelector('#pinPaste').onclick = () => { m.close(); setPinsModal(); };
   m.el.querySelectorAll('.pin-row').forEach((b) => b.onclick = () => {
     const { t, p } = rows[Number(b.dataset.i)];
     m.close();
     location.hash = `#/trip/${t.id}/place/${p.id}`;
     setTimeout(() => placeModal(state.trips.find((x) => x.id === t.id), state.trips.find((x) => x.id === t.id).places.find((x) => x.id === p.id)), 400);
   });
+}
+
+
+// Paste lines like  "Spain & Portugal › Cordoba = Córdoba, Spain   [tripId/placeId]"  and each pin moves to that search.
+function setPinsModal() {
+  const m = modal(`<h2>Set pins from a list</h2>
+    <p class="meta">One place per line, as copied from “Review map pins”, with the right place after the “=”, e.g. <i>Córdoba, Spain</i>. Lines without the [code] at the end are skipped.</p>
+    <textarea id="pinText" style="min-height:240px" placeholder="Spain & Portugal › Cordoba = Córdoba, Spain   [old-…/…]"></textarea>
+    <pre class="imp-log" id="pinLog" hidden></pre>
+    <div class="btns"><button type="button" data-close>Close</button><button type="button" class="primary" id="pinGo">Set pins</button></div>`);
+  const log = m.el.querySelector('#pinLog');
+  const say = (line) => { log.hidden = false; log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; };
+  m.el.querySelector('#pinGo').onclick = async (e) => {
+    const items = [];
+    for (const line of m.el.querySelector('#pinText').value.split('\n')) {
+      const ids = /\[([^\/\]\s]+)\/([^\]\s]+)\]\s*$/.exec(line);
+      const eq = line.indexOf('=');
+      if (!ids || eq < 0) continue;
+      const q = line.slice(eq + 1, ids.index).replace(/\(odd:[^)]*\)/, '').trim();
+      if (q && q !== '?') items.push({ tripId: ids[1], placeId: ids[2], q });
+    }
+    if (!items.length) return say('No lines with a [code] at the end were found.');
+    e.target.disabled = true;
+    for (let i = 0; i < items.length; i += 20) { // a few at a time (each search takes about a second)
+      try {
+        const r = await api('/api/import-old/set-pins', { method: 'POST', json: { items: items.slice(i, i + 20) } });
+        r.results.forEach((x) => say(x.ok ? `✓ ${x.name} → ${x.where}` : `✗ ${x.name || ''} “${x.q}”: ${x.why}`));
+      } catch (err) { say('✗ ' + err.message); }
+    }
+    say('Done.'); e.target.disabled = false;
+    await refresh(); route();
+  };
 }
