@@ -458,7 +458,6 @@ function renderHomepage(trips) {
     #view-map { display:none; }
     #map-container { height:520px; border-radius:4px; overflow:hidden; border:1px solid var(--border); margin-bottom:2rem; }
     .leaflet-popup-content { margin:0; padding:0; }
-    #map-container .leaflet-tile-pane { filter: grayscale(0.75) sepia(0.12) brightness(1.05) contrast(0.9); }
     .map-popup { display:block; text-decoration:none; color:inherit; width:160px; }
     .map-popup-img { width:100%; height:90px; object-fit:cover; display:block; }
     .map-popup-ph { width:100%; height:90px; background:#edeae5; display:flex; align-items:center; justify-content:center; font-size:0.7rem; color:var(--muted); letter-spacing:0.1em; }
