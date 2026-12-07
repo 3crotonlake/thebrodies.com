@@ -1297,9 +1297,18 @@ function tileCropModal(photo, item, picEl, onSave) {
   };
 }
 
-// Bold and italics in text boxes: **bold** and *italic* (the words are escaped first, so nothing else can sneak in).
+// Bold and italics in text boxes: **bold** and *italic*, plus links (the words are escaped first, so nothing else can sneak in).
 // Lines that start with "- " (or "• ") become a bulleted list.
-const richLine = (s) => esc(s).replace(/\*\*(\s*)(\S(?:.*?\S)?)(\s*)\*\*/g, '$1<strong>$2</strong>$3').replace(/\*(\s*)(\S(?:[^*\n]*?\S)?)(\s*)\*/g, '$1<em>$2</em>$3');
+// Links: [words](https://…) shows the words as a link; a bare https://… address is a link too. Links open in a new tab.
+const richLine = (s) => {
+  const links = [];
+  const keep = (href, label) => { links.push(`<a href="${href}" target="_blank" rel="noopener">${label}</a>`); return `\u0000${links.length - 1}\u0000`; };
+  let h = esc(s)
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, (m, label, href) => keep(href, label))
+    .replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)]/g, (href) => keep(href, href.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40)));
+  h = h.replace(/\*\*(\s*)(\S(?:.*?\S)?)(\s*)\*\*/g, '$1<strong>$2</strong>$3').replace(/\*(\s*)(\S(?:[^*\n]*?\S)?)(\s*)\*/g, '$1<em>$2</em>$3');
+  return h.replace(/\u0000(\d+)\u0000/g, (m, i) => links[i]);
+};
 function rich(s) {
   let html = '', text = [], list = [];
   const flushText = () => { if (text.length) { html += text.join('\n'); text = []; } };
