@@ -1,3 +1,6 @@
+// A "pages" section is named by year (one page per year) only when its pages are called "Year";
+// otherwise (Books, Cocktails, …) each page has its own title and the pages stay in the order they were added.
+const yearPages = (area) => area.type === 'pages' && /^year$/i.test(area.itemLabel || '');
 // The sections of the site besides Our Travels: the front page with a card for each section, a section's page
 // (a card for each year, or one long page of projects), and the page of one entry. Loaded after app.js and shares its helpers.
 
@@ -9,7 +12,7 @@ const countText = (n, label) => `${n} ${String(label || 'Entry').toLowerCase()}$
 // a card-style section lists its newest year first; a long page keeps the order you gave it
 function sortedEntries(area) {
   const list = (state.entries || []).filter((e) => e.area === area.id);
-  return area.type === 'pages' ? list.sort((a, b) => (b.year || 0) - (a.year || 0)) : list;
+  return yearPages(area) ? list.sort((a, b) => (b.year || 0) - (a.year || 0)) : list;
 }
 const notFoundPage = (what) => { dropMap(); $('#app').innerHTML = `<div class="wrap"><div class="empty">${what} not found. <a href="#/">Back to the home page</a></div></div>`; };
 
@@ -149,9 +152,9 @@ function areasModal() {
 function entryModal(area, entry) {
   const label = area.itemLabel || 'Entry';
   const m = modal(`<h2>${entry ? 'Edit' : 'New'} ${esc(label.toLowerCase())}</h2><form>
-    ${area.type === 'pages'
+    ${yearPages(area)
       ? `<label>Year<input name="year" type="number" min="1900" max="2100" required value="${entry ? esc(entry.year ?? '') : new Date().getFullYear()}"></label>`
-      : `<label>Title<input name="title" maxlength="160" required value="${esc(entry ? entry.title : '')}" placeholder="e.g. The garden shed"></label>`}
+      : `<label>Title<input name="title" maxlength="160" required value="${esc(entry ? entry.title : '')}" placeholder="e.g. ${area.type === 'pages' ? esc(label) + ' name' : 'The garden shed'}"></label>`}
     <label>${area.type === 'pages' ? 'A line for the card' : 'Short description'} <span class="hint">(optional)</span><textarea name="summary" maxlength="600" style="min-height:90px">${esc(entry ? entry.summary : '')}</textarea></label>
     <div class="error"></div>
     <div class="btns">${entry ? '<button type="button" id="entryDel" class="danger" style="margin-right:auto">Delete</button>' : ''}<button type="button" data-close>Cancel</button><button class="primary">Save</button></div></form>`);
@@ -159,7 +162,7 @@ function entryModal(area, entry) {
     ev.preventDefault();
     const f = Object.fromEntries(new FormData(ev.target));
     const body = { title: (f.title || '').trim(), summary: (f.summary || '').trim() };
-    if (area.type === 'pages') { body.year = Number(f.year); body.title = String(body.year); } // a year page is named by its year
+    if (yearPages(area)) { body.year = Number(f.year); body.title = String(body.year); } // a year page is named by its year
     try {
       const saved = entry
         ? await api(`/api/entries/${entry.id}`, { method: 'PUT', json: body })
