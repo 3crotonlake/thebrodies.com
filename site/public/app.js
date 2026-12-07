@@ -2038,13 +2038,14 @@ function reviewPins() {
     <div class="imp-list pin-list">${rows.map((r, i) => `<button type="button" class="pin-row${r.why ? ' odd' : ''}" data-i="${i}">
       <span><b>${esc(r.p.name)}</b> <span class="meta">· ${esc(r.t.title)}</span></span>
       <span class="meta">${esc(r.p.country || '—')}${r.why ? ` · <span class="pin-why">${esc(r.why)}</span>` : ''}</span></button>`).join('')}</div>
-    <div class="btns"><button type="button" id="pinCopy" title="Copy every place as a list you can edit (or send to Claude)">Copy list</button><button type="button" id="pinPaste">Set pins from a list</button><button type="button" data-close>Close</button></div>`);
+    <div class="btns"><button type="button" id="pinCopy" title="Copy every place as a list you can edit (or send to Claude)">Copy list</button><button type="button" id="pinPaste">Set pins from a list</button><button type="button" id="pinRebuild" title="Redraw the big Our Travels map from every trip's stops">Rebuild the big map</button><button type="button" data-close>Close</button></div>`);
   m.el.querySelector('#pinCopy').onclick = async () => {
     const text = rows.map((r) => `${r.t.title} › ${r.p.name} = ${r.p.country || '?'}${r.why ? '   (odd: ' + r.why + ')' : ''}   [${r.t.id}/${r.p.id}]`).join('\n');
     try { await navigator.clipboard.writeText(text); toast('List copied — paste it into a message or a document'); }
     catch { const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); toast('List copied'); }
   };
   m.el.querySelector('#pinPaste').onclick = () => { m.close(); setPinsModal(); };
+  m.el.querySelector('#pinRebuild').onclick = async () => { m.close(); const ids = (await api('/api/import-old/trip-ids')).map((x) => x.id); rebuildDestsModal(ids); };
   m.el.querySelectorAll('.pin-row').forEach((b) => b.onclick = () => {
     const { t, p } = rows[Number(b.dataset.i)];
     m.close();
@@ -2080,7 +2081,26 @@ function setPinsModal() {
         r.results.forEach((x) => say(x.ok ? `✓ ${x.name} → ${x.where}` : `✗ ${x.name || ''} “${x.q}”: ${x.why}`));
       } catch (err) { say('✗ ' + err.message); }
     }
+    say('Updating the big map for these trips…');
+    await rebuildDests([...new Set(items.map((x) => x.tripId))], say);
     say('Done.'); e.target.disabled = false;
     await refresh(); route();
   };
+}
+
+// Redraw "where it went" (the big Our Travels map) from each trip's stops. About a second per stop.
+async function rebuildDests(ids, say) {
+  for (const id of ids) {
+    try {
+      const r = await api(`/api/import-old/rebuild-dests?id=${encodeURIComponent(id)}`, { method: 'POST', json: {} });
+      say(`✓ ${r.title}: ${(r.destinations || []).map((d) => d.city || d.state || d.country).join(', ') || '—'}`);
+    } catch (err) { say('✗ ' + err.message); }
+  }
+}
+function rebuildDestsModal(ids) {
+  const m = modal(`<h2>Rebuild the big map</h2><p class="meta">Each trip’s stops are looked up (about a second each), so this takes a few minutes. Keep this open.</p>
+    <pre class="imp-log" id="rbLog"></pre><div class="btns"><button type="button" data-close>Close</button></div>`);
+  const log = m.el.querySelector('#rbLog');
+  const say = (line) => { log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; };
+  (async () => { await rebuildDests(ids, say); say('Done.'); await refresh(); route(); })();
 }

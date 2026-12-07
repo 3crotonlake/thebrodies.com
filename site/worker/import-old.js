@@ -13,7 +13,7 @@ import { HttpError, json, str, uuid, sleep } from './util.js';
 import { loadSite, saveMeta, loadTrip, loadTrips, saveTrip, loadEntries, saveEntry, loadMeta } from './db.js';
 import { validKey, newKey, imageSize } from './storage.js';
 import { cleanLayout } from './layout.js';
-import { cleanDestinations, normCountry, destSearch, learnCenters } from './geo.js';
+import { cleanDestinations, normCountry, destSearch, learnCenters, destFrom, centerKey } from './geo.js';
 
 const tripId = (slug) => 'old-' + String(slug).replace(/[^\w-]/g, '_').slice(0, 60);
 const isVideo = (k) => /\.(mp4|mov|webm|m4v)$/i.test(k);
@@ -35,6 +35,8 @@ export async function importOld(request, env, url, what) {
   if (request.method === 'POST' && what === 'trip') return json(await importTrip(env, kv, str(url.searchParams.get('slug'), 120), url.searchParams.get('force') === '1'));
   if (request.method === 'POST' && what === 'cocktails') return json(await importCocktails(env, kv));
   if (request.method === 'GET' && what === 'pinless') return json(await pinless(env));
+  if (request.method === 'GET' && what === 'trip-ids') return json((await loadTrips(env)).map((t) => ({ id: t.id, title: t.title })));
+  if (request.method === 'POST' && what === 'rebuild-dests') return json(await rebuildDests(env, str(url.searchParams.get('id'), 80)));
   if (request.method === 'POST' && what === 'set-pins') return json(await setPins(env, await request.json().catch(() => ({}))));
   if (request.method === 'POST' && what === 'fix-pins') return json(await fixPins(env, str(url.searchParams.get('id'), 80)));
   throw new HttpError(404, 'Not found.');
@@ -249,4 +251,31 @@ async function setPins(env, body) {
   }
   for (const trip of byTrip.values()) if (trip) await saveTrip(env, trip);
   return { results: out };
+}
+
+// "Where the trip went" (the big map on Our Travels) rebuilt from the trip's own stops: each pinned stop is looked up
+// (which city / state / country is this spot?), and that place's pin on the big map goes where the stop's pin is.
+async function rebuildDests(env, id) {
+  const trip = await loadTrip(env, id);
+  if (!trip) throw new HttpError(404, 'Trip not found.');
+  const found = [], spots = {};
+  for (const pl of trip.places) {
+    if (!pl.lat && !pl.lng) continue;
+    let d = null;
+    try { d = await destFrom(pl.lat, pl.lng); } catch {}
+    await sleep(1100);
+    if (!d) d = pl.country ? { country: pl.country, ...(pl.state ? { state: pl.state } : {}) } : null;
+    if (!d) continue;
+    const clean = cleanDestinations([d])[0];
+    if (!clean) continue;
+    found.push(clean);
+    spots[centerKey(clean)] = spots[centerKey(clean)] || { lat: pl.lat, lng: pl.lng };
+  }
+  if (!found.length) return { title: trip.title, destinations: trip.destinations || [], unchanged: true };
+  trip.destinations = cleanDestinations(found);
+  await saveTrip(env, trip);
+  const centers = await loadMeta(env, 'geoCenters', {});
+  for (const d of trip.destinations) { const k = centerKey(d); if (spots[k]) centers[k] = spots[k]; }
+  await saveMeta(env, 'geoCenters', centers);
+  return { title: trip.title, destinations: trip.destinations };
 }
