@@ -1964,9 +1964,10 @@ async function importOldModal() {
     <div class="imp-list">${info.trips.map((t) => `<label class="imp-row"><input type="checkbox" value="${esc(t.slug)}" ${t.done ? '' : 'checked'}> ${esc(t.name)} ${t.done ? '<span class="meta">(already here)</span>' : ''}</label>`).join('')}</div>
     <label class="imp-row"><input type="checkbox" id="impCocktails" checked> Cocktails (${info.cocktails})</label>
     <pre class="imp-log" id="impLog" hidden></pre>
-    <div class="btns"><button type="button" data-close>Close</button><button type="button" id="impPins" title="Find map pins for places that came across without one">Fix missing map pins</button><button type="button" class="primary" id="impGo">Import</button></div>`);
+    <div class="btns"><button type="button" data-close>Close</button><button type="button" id="impPins" title="Find map pins for places that came across without one">Fix missing map pins</button><button type="button" id="impReview" title="List every place with the country its pin is in, odd ones first">Review map pins</button><button type="button" class="primary" id="impGo">Import</button></div>`);
   const log = m.el.querySelector('#impLog');
   const say = (line) => { log.hidden = false; log.textContent += line + '\n'; log.scrollTop = log.scrollHeight; };
+  m.el.querySelector('#impReview').onclick = () => { m.close(); reviewPins(); };
   m.el.querySelector('#impPins').onclick = async (e) => {
     e.target.disabled = true;
     let list = [];
@@ -2003,4 +2004,43 @@ async function importOldModal() {
     say('Done.');
     await refresh(); route();
   };
+}
+
+
+// ---------- review map pins: every place with where its pin is, the odd ones first ----------
+// A pin is "odd" when it is far (over ~900 km) from the middle of the trip's other pins, or in a country none of
+// the trip's other places are in. Click a place to fix it in "Edit place" (search, or click the map).
+function reviewPins() {
+  const km = (a, b) => { const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos(((a.lat + b.lat) / 2) * r), y = (b.lat - a.lat) * r; return Math.sqrt(x * x + y * y) * 6371; };
+  const median = (v) => { const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  const rows = [];
+  for (const t of sortedTrips()) {
+    const pinned = t.places.filter((p) => p.lat || p.lng);
+    for (const p of t.places) {
+      const others = pinned.filter((o) => o !== p);
+      let why = '';
+      if (!p.lat && !p.lng) why = 'no pin';
+      else if (others.length) {
+        const mid = { lat: median(others.map((o) => o.lat)), lng: median(others.map((o) => o.lng)) };
+        const d = km(p, mid);
+        if (d > 900) why = `${Math.round(d).toLocaleString()} km from the trip’s other stops`;
+        else if (p.country && !others.some((o) => o.country === p.country)) why = 'only stop in ' + p.country;
+      }
+      rows.push({ t, p, why });
+    }
+  }
+  rows.sort((a, b) => (b.why ? 1 : 0) - (a.why ? 1 : 0));
+  const odd = rows.filter((r) => r.why).length;
+  const m = modal(`<h2>Review map pins</h2>
+    <p class="meta">${odd ? `${odd} look odd and are listed first.` : 'Nothing looks odd.'} Click a place to fix its pin: search for it, or click the map.</p>
+    <div class="imp-list pin-list">${rows.map((r, i) => `<button type="button" class="pin-row${r.why ? ' odd' : ''}" data-i="${i}">
+      <span><b>${esc(r.p.name)}</b> <span class="meta">· ${esc(r.t.title)}</span></span>
+      <span class="meta">${esc(r.p.country || '—')}${r.why ? ` · <span class="pin-why">${esc(r.why)}</span>` : ''}</span></button>`).join('')}</div>
+    <div class="btns"><button type="button" data-close>Close</button></div>`);
+  m.el.querySelectorAll('.pin-row').forEach((b) => b.onclick = () => {
+    const { t, p } = rows[Number(b.dataset.i)];
+    m.close();
+    location.hash = `#/trip/${t.id}/place/${p.id}`;
+    setTimeout(() => placeModal(state.trips.find((x) => x.id === t.id), state.trips.find((x) => x.id === t.id).places.find((x) => x.id === p.id)), 400);
+  });
 }
