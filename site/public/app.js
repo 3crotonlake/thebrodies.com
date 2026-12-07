@@ -291,7 +291,7 @@ function renderHome() {
   fitPts(allPts);
   addResetControl(m, () => fitPts(curPts));
 
-  // "Who went": click one or more names to see only the trips they were all on
+  // "Who went": click a name to see only that person's trips (one at a time)
   const picked = new Set();
   const who = $('#who');
   const people = (state.people || []).filter((p) => state.trips.some((t) => (t.people || []).includes(p.id)) || state.admin);
@@ -299,10 +299,10 @@ function renderHome() {
     const names = [...picked].map((id) => (state.people.find((p) => p.id === id) || {}).name).filter(Boolean);
     who.innerHTML = `<div class="who-h">Who went</div>
       <div class="who-list">${people.map((p) => `<button type="button" data-p="${esc(p.id)}" class="${picked.has(p.id) ? 'on' : ''}">${esc(p.name)} <span>${state.trips.filter((t) => (t.people || []).includes(p.id)).length}</span></button>`).join('')}</div>
-      <div class="who-status meta">${picked.size ? `${n} trip${n === 1 ? '' : 's'} with ${esc(names.join(' & '))}` : 'Click names to see their trips'}</div>
+      <div class="who-status meta">${picked.size ? `${n} trip${n === 1 ? '' : 's'} with ${esc(names.join(' & '))}` : 'Click a name to see their trips'}</div>
       ${picked.size ? '<button type="button" class="small" data-all>Show everyone</button>' : ''}
       ${state.admin ? '<button type="button" class="small who-edit" data-names>✎ Edit names</button>' : ''}`;
-    who.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { picked.has(b.dataset.p) ? picked.delete(b.dataset.p) : picked.add(b.dataset.p); apply(); }));
+    who.querySelectorAll('[data-p]').forEach((b) => (b.onclick = () => { const was = picked.has(b.dataset.p); picked.clear(); if (!was) picked.add(b.dataset.p); apply(); })); // one person at a time; click again to show everyone
     const all = who.querySelector('[data-all]'); if (all) all.onclick = () => { picked.clear(); apply(); };
     const ed = who.querySelector('[data-names]'); if (ed) ed.onclick = peopleModal;
   };
