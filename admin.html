@@ -72,6 +72,14 @@
     input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
     textarea { resize: vertical; min-height: 80px; line-height: 1.6; }
 
+    /* ── ROOMY NOTES BOXES (grow as you type, ⤢ opens a big editor) ── */
+    .notes-wrap { position: relative; }
+    textarea.notes-box { font-size: 0.95rem; color: var(--ink); line-height: 1.65; min-height: 9em; padding: 0.6rem 2.4rem 0.6rem 0.75rem; overflow-y: hidden; resize: none; }
+    .notes-pop { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; padding: 0; background: rgba(255,255,255,0.9); border: 1px solid var(--border); color: var(--muted); font-size: 1rem; line-height: 1; border-radius: var(--radius); }
+    .notes-pop:hover { color: var(--accent); border-color: var(--accent); opacity: 1; }
+    #modal-notes .modal { max-width: 960px; width: 94vw; height: 88vh; display: flex; flex-direction: column; }
+    #notes-big { flex: 1; width: 100%; font-size: 1.05rem; line-height: 1.7; color: var(--ink); padding: 0.9rem 1rem; resize: none; min-height: 0; }
+
     /* ── THUMBNAIL ── */
     .thumb-row { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
     .thumb-preview { width: 120px; height: 80px; object-fit: cover; border-radius: var(--radius); border: 1px solid var(--border); background: var(--border); flex-shrink: 0; }
@@ -286,7 +294,7 @@
     </div>
     <div class="form-group">
       <label>Notes</label>
-      <textarea id="f-notes" placeholder="Trip description, highlights…" oninput="markDirty()"></textarea>
+      <div class="notes-wrap"><textarea id="f-notes" class="notes-box" placeholder="Trip description, highlights…" oninput="markDirty()"></textarea><button type="button" class="notes-pop" onclick="openNotesPopup(this)" title="Open in a big editor">⤢</button></div>
     </div>
   </div>
 
@@ -322,7 +330,7 @@
   </div>
   <div class="form-group">
     <label>Notes</label>
-    <textarea id="sub-notes-input" rows="5" placeholder="Story, tips, recommendations…" oninput="onSubNotesInput(this.value)"></textarea>
+    <div class="notes-wrap"><textarea id="sub-notes-input" class="notes-box" placeholder="Story, tips, recommendations…" oninput="onSubNotesInput(this.value)"></textarea><button type="button" class="notes-pop" onclick="openNotesPopup(this)" title="Open in a big editor">⤢</button></div>
   </div>
   <div style="padding:0.5rem 0.75rem;border-top:1px solid var(--border);display:flex;align-items:center;gap:0.5rem">
     <span style="font-size:0.72rem;color:var(--muted)">Move all photos to:</span>
@@ -402,6 +410,18 @@
   </div>
 </div>
 
+<!-- BIG NOTES EDITOR -->
+<div class="modal-bg" id="modal-notes">
+  <div class="modal">
+    <h3 id="notes-big-title">Notes</h3>
+    <textarea id="notes-big"></textarea>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeNotesPopup(false)">Cancel</button>
+      <button class="btn-primary" onclick="closeNotesPopup(true)">Done</button>
+    </div>
+  </div>
+</div>
+
 <div id="toast"></div>
 
 <script>
@@ -422,6 +442,7 @@
     const open = el.style.display === 'none';
     el.style.display = open ? '' : 'none';
     btn.textContent = open ? 'Settings ▴' : 'Settings ▾';
+    growAllNotes();
   }
 
   function markDirty() {
@@ -518,11 +539,48 @@
     return { file, failed: true };
   }
 
+  // ── ROOMY NOTES BOXES ───────────────────────────────────────────
+  // Notes boxes grow to fit their text; the ⤢ button opens a big editor.
+  function growNotes(el) {
+    if (!el || !el.offsetParent) return;           // hidden — sized when shown
+    el.style.height = 'auto';
+    el.style.height = (el.scrollHeight + 2) + 'px';
+  }
+  function growAllNotes() { document.querySelectorAll('textarea.notes-box').forEach(growNotes); }
+  document.addEventListener('input', e => { if (e.target.matches && e.target.matches('textarea.notes-box')) growNotes(e.target); });
+  window.addEventListener('resize', growAllNotes);
+
+  let notesTarget = null;
+  function openNotesPopup(btn) {
+    notesTarget = btn.parentElement.querySelector('textarea');
+    const big = document.getElementById('notes-big');
+    big.value = notesTarget.value;
+    big.placeholder = notesTarget.placeholder || '';
+    const head = btn.closest('.section-block');
+    const name = head ? (head.querySelector('.section-head input') || {}).value : '';
+    document.getElementById('notes-big-title').textContent = name ? name + ' — notes' : 'Notes';
+    document.getElementById('modal-notes').classList.add('open');
+    setTimeout(() => { big.focus(); big.setSelectionRange(big.value.length, big.value.length); }, 50);
+  }
+  function closeNotesPopup(keep) {
+    if (keep && notesTarget && notesTarget.value !== document.getElementById('notes-big').value) {
+      notesTarget.value = document.getElementById('notes-big').value;
+      notesTarget.dispatchEvent(new Event('input', { bubbles: true }));  // saves into the trip + marks unsaved
+    }
+    document.getElementById('modal-notes').classList.remove('open');
+    if (notesTarget) growNotes(notesTarget);
+    notesTarget = null;
+  }
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.getElementById('modal-notes').classList.contains('open')) closeNotesPopup(false);
+  });
+
   // ── VIEWS ───────────────────────────────────────────────────────
   function showView(id) {
     document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
     document.getElementById(id).classList.add('active');
     window.scrollTo(0, 0);
+    setTimeout(growAllNotes, 0);
   }
 
   // ── TOAST ───────────────────────────────────────────────────────
@@ -853,6 +911,7 @@
       return;
     }
     container.innerHTML = currentTrip.sections.map((sec, i) => buildSection(sec, i)).join('');
+    growAllNotes();
   }
 
   function buildSection(sec, i) {
@@ -878,10 +937,10 @@
           <button class="btn-icon" onclick="deleteSection(${i})" title="Delete section" style="color:#c0392b">×</button>
         </div>
       </div>
-      <div style="padding:0.4rem 0.75rem 0.25rem">
-        <textarea placeholder="Section intro (optional)" rows="2"
-          style="width:100%;border:1px solid var(--border);border-radius:var(--radius);padding:0.4rem 0.6rem;font-size:0.78rem;font-family:'Jost',sans-serif;font-weight:300;resize:vertical;color:var(--muted);background:var(--cream)"
+      <div class="notes-wrap" style="padding:0.5rem 0.75rem 0.4rem">
+        <textarea class="notes-box" placeholder="Section intro (optional)"
           oninput="currentTrip.sections[${i}].notes=this.value;markDirty()">${escAttr(sec.notes || '')}</textarea>
+        <button type="button" class="notes-pop" style="top:12px;right:18px" onclick="openNotesPopup(this)" title="Open in a big editor">⤢</button>
       </div>
       ${subRows}
       <div style="padding:0.5rem 0.75rem 0.75rem">
@@ -912,6 +971,7 @@
       (sec.title || 'Section') + ' › ' + (sub.title || 'Photos');
     document.getElementById('sub-title-input').value = sub.title || '';
     document.getElementById('sub-notes-input').value = sub.notes || '';
+    setTimeout(growAllNotes, 0);
     document.getElementById('sub-upload-prog').textContent = '';
     // Populate move-all dropdown
     const sel = document.getElementById('move-all-select');
