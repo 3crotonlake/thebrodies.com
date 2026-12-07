@@ -418,3 +418,6 @@ label.check input { width: auto; margin-top: 4px; }
 /* wider reading and writing column for notes and descriptions */
 .place-notes, .summary, .psec-text, .notes-box .roomy, .notes-box textarea { max-width: 980px; }
 .roomy textarea { overflow-y: hidden !important; }
+/* My Books: book-shaped cards (5 x 8) so the whole cover shows */
+.ecards-book { grid-template-columns: repeat(auto-fill, minmax(170px, 220px)); gap: 28px; }
+.ecards-book .ecard-img { aspect-ratio: 5 / 8; box-shadow: 0 6px 18px rgba(0,0,0,.18); border-radius: 3px; }

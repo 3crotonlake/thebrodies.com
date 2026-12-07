@@ -263,7 +263,7 @@ function renderArea(id) {
     blocks = list.map((e, i) => ({ e, b: entryBlock(e, { long: true, first: i === 0, last: i === list.length - 1 }) }));
     body = blocks.map(({ b }) => b.html).join('');
   } else {
-    body = `<div class="ecards">${list.map((e) => {
+    body = `<div class="ecards${/^book$/i.test(area.itemLabel || '') ? ' ecards-book' : ''}">${list.map((e) => {
       const c = entryCover(e);
       return `<div class="ecardwrap"><a class="ecard" href="#/e/${e.id}">
         <div class="ecard-img zcov" style="${c ? zcov(c, e.cropTile) : ''}"></div>
