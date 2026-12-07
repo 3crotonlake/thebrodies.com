@@ -3,6 +3,9 @@
 name = "thebrodies-site"
 main = "worker/entry.js"
 compatibility_date = "2025-01-01"
+# Only reachable at thebrodies.com (no extra *.workers.dev or preview addresses that would skip the login).
+workers_dev = false
+preview_urls = false
 
 # The pages, scripts and styles in public/ are served directly; /api/... and /images/... run our code.
 [assets]
