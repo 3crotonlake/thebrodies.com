@@ -1613,11 +1613,16 @@ function makeGallery(o) {
     // captions: click one to edit, Enter or click away to save (Esc cancels)
     const capClick = (e) => {
       const cap = e.target.closest('[data-cap]');
-      if (!cap || cap.querySelector('input')) return;
+      if (!cap || cap.querySelector('textarea')) return;
       const photo = photoOf.get(cap.dataset.cap);
-      const inp = document.createElement('input');
-      inp.type = 'text'; inp.value = photo.caption || ''; inp.maxLength = 500; inp.placeholder = 'Add a caption';
-      cap.textContent = ''; cap.appendChild(inp); inp.focus();
+      // a writing box that grows with the caption (Enter saves, Shift+Enter is a new line, Esc cancels)
+      const inp = document.createElement('textarea');
+      inp.className = 'cap-edit'; inp.dataset.roomy = '1'; inp.rows = 2;
+      inp.value = photo.caption || ''; inp.maxLength = 500; inp.placeholder = 'Add a caption';
+      const fit = () => { inp.style.height = 'auto'; inp.style.height = (inp.scrollHeight + 2) + 'px'; };
+      cap.textContent = ''; cap.classList.add('editing'); cap.appendChild(inp); fit(); inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+      inp.addEventListener('input', fit);
       let done = false;
       const finish = async (save) => {
         if (done) return; done = true;
@@ -1626,10 +1631,11 @@ function makeGallery(o) {
           try { await api(`${o.captionBase}/${photo.id}`, { json: { caption: text }, method: 'PUT' }); photo.caption = text; }
           catch (err) { toast(err.message); }
         }
+        cap.classList.remove('editing');
         cap.innerHTML = photo.caption ? esc(photo.caption) : '<span class="ph">Add a caption</span>';
         fitCaps();
       };
-      inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') finish(true); if (ev.key === 'Escape') finish(false); });
+      inp.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); finish(true); } if (ev.key === 'Escape') finish(false); });
       inp.addEventListener('blur', () => finish(true));
     };
     all('.pgrid').forEach((g) => g.addEventListener('click', capClick));

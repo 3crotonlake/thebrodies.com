@@ -427,3 +427,8 @@ label.check input { width: auto; margin-top: 4px; }
 .book-page .tpic.zpic { --bs: contain; background-color: transparent; }
 .book-page .ttext-body { overflow: visible; font-size: 1.02rem; line-height: 1.65; }
 @media (max-width: 700px) { .book-page .pgrid { --cols: 1; grid-auto-rows: auto; } .book-page .ptile { grid-column: span 1 !important; grid-row: auto !important; } .book-page .ptile .tpic { flex: none; aspect-ratio: 5 / 8; } }
+/* editing a caption: the box grows with the words and sits over the tile below while you type */
+.ptile .cap.editing { overflow: visible; position: relative; z-index: 6; }
+.ptile .cap .cap-edit { display: block; width: 100%; min-height: 2.6em; padding: 6px 8px; font: inherit; font-size: .95rem; line-height: 1.45; color: var(--ink); background: var(--card); border: 1px solid var(--accent); border-radius: 6px; resize: none; overflow: hidden; box-shadow: 0 6px 18px rgba(0,0,0,.15); }
+/* make the resize handles easier to find while editing */
+.gal .rz-edge, .gal .rz { opacity: .35; }
