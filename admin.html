@@ -4,6 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Brodies Admin</title>
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Brodies">
+  <link rel="apple-touch-icon" href="/admin-icon.png">
+  <link rel="manifest" href="/admin-manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;600&family=Jost:wght@300;400;500&display=swap">
   <style>
@@ -46,13 +51,14 @@
     .trip-arrow { color: var(--muted); font-size: 1.2rem; }
 
     /* ── EDITOR ── */
-    #view-editor { max-width: 800px; margin: 0 auto; padding: 1.5rem; }
-    .editor-header { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
+    #view-editor { max-width: 800px; margin: 0 auto; padding: 1.5rem; padding-top: 0; }
+    .editor-header { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; position: sticky; top: 56px; z-index: 100; background: var(--cream); border-bottom: 1px solid var(--border); padding: 0.75rem 0; margin-bottom: 1.5rem; }
     .editor-header h2 { font-family: 'Cormorant Garamond', serif; font-size: 1.5rem; font-weight: 300; flex: 1; }
     .save-status { font-size: 0.72rem; color: var(--muted); }
     .save-status.saving { color: var(--gold); }
     .save-status.saved { color: #2e7d32; }
     .save-status.error { color: #c0392b; }
+    .save-status.unsaved { color: var(--accent); font-weight: 500; }
 
     /* ── FORM ── */
     .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
@@ -79,18 +85,33 @@
     .section-head input:focus { outline: none; }
     .section-actions { display: flex; gap: 4px; flex-shrink: 0; }
     .photo-grid-admin { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0.5rem; padding: 0.75rem; }
-    .photo-cell { position: relative; }
+    .photo-cell { position: relative; cursor: grab; }
+    .photo-cell.dragging { opacity: 0.4; }
+    .photo-cell.drag-over { outline: 2px solid var(--accent); outline-offset: 2px; }
     .photo-cell img, .photo-cell video { width: 100%; height: 100px; object-fit: cover; border-radius: 2px; display: block; }
     .photo-cell-caption { width: 100%; font-size: 0.68rem; border: none; border-top: 1px solid var(--border); padding: 0.25rem 0.35rem; font-family: 'Jost', sans-serif; background: #faf9f6; color: var(--ink); }
     .photo-cell-caption:focus { outline: none; background: #fff; }
-    .photo-actions { position: absolute; top: 3px; right: 3px; display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; }
-    .photo-cell:hover .photo-actions { opacity: 1; }
+    .photo-actions { display: flex; align-items: center; gap: 2px; }
+    .photo-caption-row { display: flex; align-items: center; gap: 2px; border-top: 1px solid var(--border); background: #faf9f6; }
+    .photo-caption-row .btn-icon { flex-shrink: 0; padding: 0.2rem 0.3rem; font-size: 0.75rem; line-height: 1; opacity: 0.5; }
+    .photo-caption-row .btn-icon:hover { opacity: 1; }
     .photo-cover-btn { position: absolute; top: 3px; left: 3px; opacity: 0; transition: opacity 0.15s; }
     .photo-cell:hover .photo-cover-btn { opacity: 1; }
+    .photo-delete-btn { position: absolute; top: 3px; right: 3px; opacity: 0; transition: opacity 0.15s; }
+    .photo-cell:hover .photo-delete-btn { opacity: 1; }
     .upload-area { padding: 0.75rem; border-top: 1px solid var(--border); }
     .upload-btn-label { display: inline-flex; align-items: center; gap: 0.4rem; background: var(--cream); border: 1px dashed var(--border); border-radius: var(--radius); padding: 0.4rem 0.75rem; font-size: 0.75rem; color: var(--muted); cursor: pointer; transition: border-color 0.15s; }
     .upload-btn-label:hover { border-color: var(--accent); color: var(--accent); }
     .upload-progress { font-size: 0.75rem; color: var(--muted); margin-top: 0.3rem; min-height: 1.2em; }
+
+    /* ── SUBSECTION ROW (in trip editor overview) ── */
+    .sub-row { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.75rem; border-top: 1px solid var(--border); background: var(--surface); }
+    .sub-row-title { flex: 1; font-size: 0.85rem; color: var(--ink); }
+    .sub-row-count { font-size: 0.72rem; color: var(--muted); flex-shrink: 0; }
+    .sub-row-edit { font-size: 0.72rem; letter-spacing: 0.06em; flex-shrink: 0; }
+
+    /* ── SUBSECTION EDITOR ── */
+    #view-subsection { max-width: 800px; margin: 0 auto; padding: 1.5rem; padding-top: 0; }
 
     /* ── MODAL ── */
     .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 200; align-items: center; justify-content: center; }
@@ -114,9 +135,59 @@
 <nav>
   <span class="nav-brand" onclick="showList()">Brodies</span>
   <div class="nav-actions">
+    <a class="btn-ghost btn-sm" href="/" style="text-decoration:none">← Site</a>
+    <button class="btn-ghost btn-sm" onclick="showList()">Trips</button>
+    <button class="btn-ghost btn-sm" onclick="showCocktailList()">Cocktails</button>
     <button class="btn-ghost btn-sm" onclick="showNewTripModal()">+ New Trip</button>
+    <button class="btn-ghost btn-sm" onclick="showNewCocktailModal()">+ New Cocktail</button>
   </div>
 </nav>
+
+<!-- COCKTAIL LIST -->
+<div id="view-cocktail-list" class="view">
+  <div class="list-header">
+    <h2>Cocktails</h2>
+  </div>
+  <div id="cocktail-list-inner">
+    <div style="padding:3rem;text-align:center;color:var(--muted)">Loading…</div>
+  </div>
+</div>
+
+<!-- COCKTAIL EDITOR -->
+<div id="view-cocktail-editor" class="view">
+  <div class="editor-header">
+    <button class="btn-ghost btn-sm" onclick="showCocktailList()">← Back</button>
+    <h2 id="cocktail-editor-title">Cocktail</h2>
+    <button class="btn-primary btn-sm" onclick="saveCocktail()">Save</button>
+    <button class="btn-danger btn-sm" onclick="deleteCocktail()">Delete</button>
+  </div>
+  <div class="form-row">
+    <div class="form-group">
+      <label>Name</label>
+      <input type="text" id="cf-name" placeholder="e.g. Negroni">
+    </div>
+    <div class="form-group">
+      <label>Preview (ingredients summary)</label>
+      <input type="text" id="cf-preview" placeholder="e.g. Gin · Campari · Sweet vermouth">
+    </div>
+  </div>
+  <div class="form-group">
+    <label>Ingredients (one per line)</label>
+    <textarea id="cf-ingredients" rows="6" placeholder="1 oz gin&#10;1 oz Campari&#10;1 oz sweet vermouth"></textarea>
+  </div>
+  <div class="form-group">
+    <label>Method</label>
+    <textarea id="cf-method" rows="4" placeholder="Stir all ingredients over ice…"></textarea>
+  </div>
+  <div class="form-group">
+    <label>Photo</label>
+    <div style="display:flex;align-items:center;gap:1rem;margin-bottom:0.5rem">
+      <img id="cf-photo-preview" src="" style="width:80px;height:60px;object-fit:cover;border-radius:3px;border:1px solid var(--border);display:none">
+      <div id="cf-photo-url" style="font-size:0.7rem;color:var(--muted);word-break:break-all"></div>
+    </div>
+    <input type="file" id="cf-photo-input" accept="image/*" onchange="uploadCocktailPhoto(this)">
+  </div>
+</div>
 
 <!-- TRIP LIST -->
 <div id="view-list" class="view">
@@ -134,75 +205,89 @@
     <button class="btn-ghost btn-sm" onclick="showList()">← Back</button>
     <h2 id="editor-title">Trip</h2>
     <span class="save-status" id="save-status"></span>
+    <button class="btn-ghost btn-sm" onclick="toggleTripSettings()" id="settings-btn">Settings ▾</button>
     <button class="btn-primary btn-sm" onclick="saveTrip()">Save</button>
     <button class="btn-danger btn-sm" onclick="deleteTrip()">Delete</button>
   </div>
 
-  <div class="form-row">
-    <div class="form-group">
-      <label>Trip Name</label>
-      <input type="text" id="f-name" placeholder="e.g. Paris 2024">
+  <!-- Collapsible trip settings -->
+  <div id="trip-settings" style="display:none;border:1px solid var(--border);border-radius:var(--radius);padding:1rem;margin-bottom:1.5rem;background:var(--surface)">
+    <div class="form-row">
+      <div class="form-group">
+        <label>Trip Name</label>
+        <input type="text" id="f-name" placeholder="e.g. Paris 2024" oninput="markDirty()">
+      </div>
+      <div class="form-group">
+        <label>Year</label>
+        <input type="number" id="f-year" placeholder="2024" min="2000" max="2099" oninput="markDirty()">
+      </div>
     </div>
-    <div class="form-group">
-      <label>Year</label>
-      <input type="number" id="f-year" placeholder="2024" min="2000" max="2099">
+    <div class="form-row">
+      <div class="form-group">
+        <label>Start Date</label>
+        <input type="date" id="f-start-date" onchange="markDirty()">
+      </div>
+      <div class="form-group">
+        <label>End Date</label>
+        <input type="date" id="f-end-date" onchange="markDirty()">
+      </div>
     </div>
-  </div>
-  <div class="form-row">
-    <div class="form-group">
-      <label>Country</label>
-      <select id="f-country">
-        <option value="">— Select country —</option>
-        <option>Belize</option>
-        <option>Cambodia</option>
-        <option>Canada</option>
-        <option>France</option>
-        <option>Greece</option>
-        <option>Iceland</option>
-        <option>Ireland</option>
-        <option>Italy</option>
-        <option>Japan</option>
-        <option>Mexico</option>
-        <option>Multiple</option>
-        <option>Portugal</option>
-        <option>Puerto Rico</option>
-        <option>Spain</option>
-        <option>Sweden</option>
-        <option>Switzerland</option>
-        <option>Thailand</option>
-        <option>United Kingdom</option>
-        <option>United States</option>
-      </select>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Country</label>
+        <select id="f-country" onchange="markDirty()">
+          <option value="">— Select country —</option>
+          <option>Belize</option>
+          <option>Cambodia</option>
+          <option>Canada</option>
+          <option>France</option>
+          <option>Greece</option>
+          <option>Iceland</option>
+          <option>Ireland</option>
+          <option>Italy</option>
+          <option>Japan</option>
+          <option>Mexico</option>
+          <option>Multiple</option>
+          <option>Portugal</option>
+          <option>Puerto Rico</option>
+          <option>Spain</option>
+          <option>Sweden</option>
+          <option>Switzerland</option>
+          <option>Thailand</option>
+          <option>United Kingdom</option>
+          <option>United States</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>City / Region</label>
+        <input type="text" id="f-city" placeholder="e.g. Paris, Lyon" oninput="markDirty()">
+      </div>
     </div>
-    <div class="form-group">
-      <label>City / Region</label>
-      <input type="text" id="f-city" placeholder="e.g. Paris, Lyon">
-    </div>
-  </div>
-  <div class="form-row">
-    <div class="form-group">
-      <label>Status</label>
-      <select id="f-status">
-        <option value="published">Published</option>
-        <option value="completed">Completed</option>
-        <option value="planning">Planning</option>
-        <option value="draft">Draft</option>
-      </select>
-    </div>
-    <div class="form-group">
-      <label>Cover Photo</label>
-      <div class="thumb-row">
-        <div id="thumb-preview" class="thumb-preview empty">No cover</div>
-        <div>
-          <div id="thumb-url" style="font-size:0.7rem;color:var(--muted);word-break:break-all;max-width:200px"></div>
-          <button class="btn-ghost btn-sm" style="margin-top:0.4rem" onclick="clearCover()">Clear cover</button>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Status</label>
+        <select id="f-status" onchange="markDirty()">
+          <option value="published">Published</option>
+          <option value="completed">Completed</option>
+          <option value="planning">Planning</option>
+          <option value="draft">Draft</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Cover Photo</label>
+        <div class="thumb-row">
+          <div id="thumb-preview" class="thumb-preview empty">No cover</div>
+          <div>
+            <div id="thumb-url" style="font-size:0.7rem;color:var(--muted);word-break:break-all;max-width:200px"></div>
+            <button class="btn-ghost btn-sm" style="margin-top:0.4rem" onclick="clearCover()">Clear cover</button>
+          </div>
         </div>
       </div>
     </div>
-  </div>
-  <div class="form-group">
-    <label>Notes</label>
-    <textarea id="f-notes" placeholder="Trip description, highlights…"></textarea>
+    <div class="form-group">
+      <label>Notes</label>
+      <textarea id="f-notes" placeholder="Trip description, highlights…" oninput="markDirty()"></textarea>
+    </div>
   </div>
 
   <!-- SECTIONS -->
@@ -213,16 +298,106 @@
   <div id="sections-container"></div>
 </div>
 
+<!-- SUBSECTION EDITOR -->
+<div id="view-subsection" class="view">
+  <div class="editor-header">
+    <button class="btn-ghost btn-sm" onclick="backToTrip()">← Back</button>
+    <h2 id="sub-editor-title" style="font-size:1.1rem"></h2>
+    <span class="save-status" id="sub-save-status"></span>
+    <button class="btn-primary btn-sm" onclick="saveTrip()">Save</button>
+  </div>
+  <div class="upload-area" style="border-top:none;padding:0 0 0.75rem;margin-bottom:1rem;border-bottom:1px solid var(--border)">
+    <label class="upload-btn-label">
+      <span>＋ Add Photos / Video</span>
+      <input type="file" id="sub-upload-input" multiple accept="image/*,video/*" style="display:none" onchange="handleSubUpload(event)">
+    </label>
+    <button type="button" class="upload-btn-label" style="margin-left:0.5rem;font-family:inherit" onclick="addFromGooglePhotos()">
+      <span>＋ Add from Google Photos (photos &amp; videos)</span>
+    </button>
+    <div class="upload-progress" id="sub-upload-prog"></div>
+  </div>
+  <div style="margin-bottom:1rem">
+    <label>Subsection title <span style="text-transform:none;letter-spacing:0">(optional — only to make a separate group, e.g. Christ Church)</span></label>
+    <input type="text" id="sub-title-input" placeholder="Leave blank for this city's main photos" oninput="onSubTitleInput(this.value)">
+  </div>
+  <div class="form-group">
+    <label>Notes</label>
+    <textarea id="sub-notes-input" rows="5" placeholder="Story, tips, recommendations…" oninput="onSubNotesInput(this.value)"></textarea>
+  </div>
+  <div style="padding:0.5rem 0.75rem;border-top:1px solid var(--border);display:flex;align-items:center;gap:0.5rem">
+    <span style="font-size:0.72rem;color:var(--muted)">Move all photos to:</span>
+    <select id="move-all-select" style="font-size:0.78rem;border:1px solid var(--border);border-radius:var(--radius);padding:0.3rem 0.5rem;background:var(--surface)" onchange="moveAllToSub(this.value);this.value=''">
+      <option value="">— pick subsection —</option>
+    </select>
+  </div>
+  <div class="photo-grid-admin" id="sub-photo-grid"></div>
+</div>
+
 <!-- NEW TRIP MODAL -->
 <div class="modal-bg" id="modal-new">
   <div class="modal">
     <h3>New Trip</h3>
-    <div class="form-group"><label>Name</label><input type="text" id="new-name" placeholder="e.g. Paris 2024"></div>
+    <div class="form-row">
+      <div class="form-group"><label>Name</label><input type="text" id="new-name" placeholder="e.g. Paris 2024"></div>
+      <div class="form-group"><label>Year</label><input type="number" id="new-year" placeholder="2024"></div>
+    </div>
     <div class="form-group"><label>Slug (URL)</label><input type="text" id="new-slug" placeholder="e.g. paris-2024"></div>
-    <div class="form-group"><label>Year</label><input type="number" id="new-year" placeholder="2024"></div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Country</label>
+        <select id="new-country">
+          <option value="">— Select —</option>
+          <option>Belize</option><option>Cambodia</option><option>Canada</option>
+          <option>France</option><option>Greece</option><option>Iceland</option>
+          <option>Ireland</option><option>Italy</option><option>Japan</option>
+          <option>Mexico</option><option>Multiple</option><option>Portugal</option>
+          <option>Puerto Rico</option><option>Spain</option><option>Sweden</option>
+          <option>Switzerland</option><option>Thailand</option>
+          <option>United Kingdom</option><option>United States</option>
+        </select>
+      </div>
+      <div class="form-group"><label>City / Region</label><input type="text" id="new-city" placeholder="e.g. Oxford"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label>Start Date</label><input type="date" id="new-start-date"></div>
+      <div class="form-group"><label>End Date</label><input type="date" id="new-end-date"></div>
+    </div>
+    <div class="form-group">
+      <label>Status</label>
+      <select id="new-status">
+        <option value="published">Published</option>
+        <option value="completed">Completed</option>
+        <option value="planning">Planning</option>
+        <option value="draft">Draft</option>
+      </select>
+    </div>
     <div class="modal-actions">
       <button class="btn-ghost" onclick="closeModal('modal-new')">Cancel</button>
       <button class="btn-primary" onclick="createTrip()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- NEW COCKTAIL MODAL -->
+<div class="modal-bg" id="modal-new-cocktail">
+  <div class="modal">
+    <h3>New Cocktail</h3>
+    <div class="form-group"><label>Name</label><input type="text" id="new-cocktail-name" placeholder="e.g. Negroni"></div>
+    <div class="form-group"><label>Slug (URL)</label><input type="text" id="new-cocktail-slug" placeholder="e.g. negroni"></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="closeModal('modal-new-cocktail')">Cancel</button>
+      <button class="btn-primary" onclick="createCocktail()">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- GOOGLE PHOTOS MODAL -->
+<div class="modal-bg" id="modal-gp">
+  <div class="modal">
+    <h3>Google Photos</h3>
+    <div id="gp-body"></div>
+    <div class="modal-actions">
+      <button class="btn-ghost" onclick="gpCancel()">Cancel</button>
     </div>
   </div>
 </div>
@@ -239,48 +414,108 @@
   let currentSlug = null;
   let currentTrip = null;
   let uploadFolder = '';
+  let isDirty = false;
 
-  // ── HEIC CONVERSION ─────────────────────────────────────────────
-  const heic2anyReady = new Promise(res => {
-    const s = document.createElement('script');
-    s.src = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
-    s.onload = res; s.onerror = res;
-    document.head.appendChild(s);
+  function toggleTripSettings() {
+    const el = document.getElementById('trip-settings');
+    const btn = document.getElementById('settings-btn');
+    const open = el.style.display === 'none';
+    el.style.display = open ? '' : 'none';
+    btn.textContent = open ? 'Settings ▴' : 'Settings ▾';
+  }
+
+  function markDirty() {
+    isDirty = true;
+    setSaveStatus('Unsaved changes', 'unsaved');
+  }
+  function clearDirty() {
+    isDirty = false;
+  }
+  function confirmLeave() {
+    if (!isDirty) return true;
+    return confirm('You have unsaved changes. Leave without saving?');
+  }
+
+  window.addEventListener('beforeunload', e => {
+    if (isDirty) { e.preventDefault(); e.returnValue = ''; }
   });
 
-  async function convertIfHeic(file) {
-    const isHeicExt = /\.(heic|heif)$/i.test(file.name);
-    let isHeicData = false;
-    try {
-      const buf = await file.slice(0, 12).arrayBuffer();
-      const b = new Uint8Array(buf);
-      isHeicData = String.fromCharCode(b[4], b[5], b[6], b[7]) === 'ftyp';
-    } catch (e) {}
-    if (!isHeicExt && !isHeicData) return file;
+  // ── HEIC CONVERSION ─────────────────────────────────────────────
+  function toastPersist(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+  }
 
-    const jpgName = file.name.replace(/\.(heic|heif)$/i, '.jpg');
-    // Try canvas (Safari/iOS)
+  async function convertIfHeic(file, progEl) {
+    const isHeic = /\.(heic|heif)$/i.test(file.name);
+    if (!isHeic) return { file, failed: false };
+
+    // Try native canvas — works on Safari/iOS
     try {
       const bmp = await createImageBitmap(file);
       const cv = new OffscreenCanvas(bmp.width, bmp.height);
       cv.getContext('2d').drawImage(bmp, 0, 0);
       const blob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
-      toast('HEIC converted ✓');
-      return new File([blob], jpgName, { type: 'image/jpeg' });
+      const jpgName = file.name.replace(/\.(heic|heif)$/i, '.jpg');
+      return { file: new File([blob], jpgName, { type: 'image/jpeg' }), failed: false };
     } catch (e) {}
-    // Try heic2any (Chrome/Windows)
+
+    toastPersist(`Converting ${file.name} — please wait…`);
+    if (progEl) progEl.textContent = `Converting ${file.name}…`;
+
+    // Try Chrome's ImageDecoder API (uses Windows OS HEVC codec)
     try {
-      await heic2anyReady;
-      if (typeof heic2any === 'function') {
-        toast('Converting HEIC…');
-        const blob = await heic2any({ blob: file, toType: 'image/jpeg', quality: 0.88 });
-        const out = Array.isArray(blob) ? blob[0] : blob;
-        toast('HEIC converted ✓');
-        return new File([out], jpgName, { type: 'image/jpeg' });
+      if ('ImageDecoder' in window) {
+        const decoder = new ImageDecoder({ data: file.stream(), type: 'image/heic' });
+        const { image } = await decoder.decode();
+        const cv = new OffscreenCanvas(image.displayWidth, image.displayHeight);
+        cv.getContext('2d').drawImage(image, 0, 0);
+        const jpgBlob = await cv.convertToBlob({ type: 'image/jpeg', quality: 0.88 });
+        const jpgName = file.name.replace(/\.(heic|heif)$/i, '.jpg');
+        toast('Converted ✓');
+        return { file: new File([jpgBlob], jpgName, { type: 'image/jpeg' }), failed: false };
       }
-    } catch (e) {}
-    toast('⚠️ Could not convert HEIC — try saving as JPEG first');
-    throw new Error('HEIC conversion failed');
+    } catch (e) {
+      console.error('ImageDecoder failed:', e.message);
+    }
+
+    // Try heic-to (newer libheif)
+    try {
+      const { heicTo } = await import('https://cdn.jsdelivr.net/npm/heic-to@1.0.3/dist/heic-to.esm.js');
+      const jpgBlob = await heicTo({ blob: file, toType: 'image/jpeg', quality: 0.88 });
+      const jpgName = file.name.replace(/\.(heic|heif)$/i, '.jpg');
+      toast('Converted ✓');
+      return { file: new File([jpgBlob], jpgName, { type: 'image/jpeg' }), failed: false };
+    } catch (e) {
+      console.error('heic-to failed:', e.message);
+    }
+
+    // Server-side conversion via Vercel (heic-convert/libheif — handles all HEIC variants)
+    const HEIC_API = 'https://heic-converter-3crotonlakes-projects.vercel.app/api/convert';
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        if (progEl) progEl.textContent = `Converting ${file.name} (attempt ${attempt})…`;
+        const resp = await fetch(HEIC_API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: await file.arrayBuffer()
+        });
+        if (resp.ok) {
+          const jpgBlob = await resp.blob();
+          const jpgName = file.name.replace(/\.(heic|heif)$/i, '.jpg');
+          toast('Converted ✓');
+          return { file: new File([jpgBlob], jpgName, { type: 'image/jpeg' }), failed: false };
+        }
+        const errText = await resp.text();
+        console.error(`Vercel converter attempt ${attempt} error:`, resp.status, errText);
+      } catch (e) {
+        console.error(`Vercel converter attempt ${attempt} failed:`, e.message);
+      }
+    }
+
+    return { file, failed: true };
   }
 
   // ── VIEWS ───────────────────────────────────────────────────────
@@ -302,18 +537,36 @@
 
   // ── MODAL ───────────────────────────────────────────────────────
   function showNewTripModal() {
-    document.getElementById('new-name').value = '';
-    document.getElementById('new-slug').value = '';
+    ['new-name','new-slug','new-city','new-start-date','new-end-date'].forEach(id => document.getElementById(id).value = '');
     document.getElementById('new-year').value = new Date().getFullYear();
+    document.getElementById('new-country').value = '';
+    document.getElementById('new-status').value = 'published';
     document.getElementById('modal-new').classList.add('open');
     setTimeout(() => document.getElementById('new-name').focus(), 50);
   }
+  function showNewCocktailModal() {
+    document.getElementById('new-cocktail-name').value = '';
+    document.getElementById('new-cocktail-slug').value = '';
+    document.getElementById('modal-new-cocktail').classList.add('open');
+    setTimeout(() => document.getElementById('new-cocktail-name').focus(), 50);
+  }
   function closeModal(id) { document.getElementById(id).classList.remove('open'); }
 
-  // Auto-generate slug from name
+  // Auto-generate slug from trip name
   document.getElementById('new-name').addEventListener('input', function () {
-    const slug = this.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-    document.getElementById('new-slug').value = slug;
+    const yr = document.getElementById('new-year').value;
+    const base = this.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    document.getElementById('new-slug').value = yr ? base + '-' + yr : base;
+  });
+  document.getElementById('new-year').addEventListener('input', function () {
+    const name = document.getElementById('new-name').value;
+    if (!name) return;
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    document.getElementById('new-slug').value = base + '-' + this.value;
+  });
+  // Auto-generate slug from cocktail name
+  document.getElementById('new-cocktail-name').addEventListener('input', function () {
+    document.getElementById('new-cocktail-slug').value = this.value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   });
 
   // ── API HELPERS ─────────────────────────────────────────────────
@@ -351,7 +604,21 @@
           const mt = document.getElementById('mt-' + slug);
           const th = document.getElementById('th-' + slug);
           if (nm && t.name) nm.textContent = t.name;
-          if (mt) mt.textContent = [t.country, t.city].filter(Boolean).join(' · ');
+          if (mt) {
+            const datePart = (() => {
+              const fmt = d => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+              if (t.startDate && t.endDate) {
+                const s = new Date(t.startDate + 'T12:00:00'), e = new Date(t.endDate + 'T12:00:00');
+                if (s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth())
+                  return `${s.toLocaleDateString('en-US',{month:'short',day:'numeric'})}–${e.getDate()}, ${s.getFullYear()}`;
+                if (s.getFullYear() === e.getFullYear())
+                  return `${s.toLocaleDateString('en-US',{month:'short',day:'numeric'})} – ${e.toLocaleDateString('en-US',{month:'short',day:'numeric'})}, ${s.getFullYear()}`;
+                return `${fmt(t.startDate)} – ${fmt(t.endDate)}`;
+              }
+              return fmt(t.startDate) || '';
+            })();
+            mt.textContent = [datePart, t.country, t.city].filter(Boolean).join(' · ');
+          }
           if (th && t.thumbnail) { th.src = API_BASE + t.thumbnail; th.style.opacity = 1; }
         } catch (e) {}
       });
@@ -370,15 +637,133 @@
     const slug = document.getElementById('new-slug').value.trim();
     const year = parseInt(document.getElementById('new-year').value) || new Date().getFullYear();
     if (!name || !slug) { toast('Name and slug required'); return; }
+    const country = document.getElementById('new-country').value;
+    const city = document.getElementById('new-city').value.trim();
+    const startDate = document.getElementById('new-start-date').value || undefined;
+    const endDate = document.getElementById('new-end-date').value || undefined;
+    const status = document.getElementById('new-status').value;
     try {
       await apiFetch('/api/trip/' + slug, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, name, year, status: 'published', sections: [], thumbnail: '' })
+        body: JSON.stringify({ slug, name, year, country, city, meta: city, startDate, endDate, status, sections: [], thumbnail: '' })
       });
       closeModal('modal-new');
       editTrip(slug);
     } catch (e) { toast('Error creating trip'); }
+  }
+
+  // ── COCKTAIL LIST ────────────────────────────────────────────────
+  let currentCocktailSlug = null;
+  let currentCocktail = null;
+
+  async function showCocktailList() {
+    showView('view-cocktail-list');
+    const inner = document.getElementById('cocktail-list-inner');
+    inner.innerHTML = '<div style="padding:3rem;text-align:center;color:var(--muted)">Loading…</div>';
+    try {
+      const slugs = await apiFetch('/api/cocktails');
+      if (!slugs.length) {
+        inner.innerHTML = '<div style="padding:3rem;text-align:center;color:var(--muted)">No cocktails yet.</div>';
+        return;
+      }
+      inner.innerHTML = slugs.map(slug => `
+        <div class="trip-card" onclick="editCocktail('${slug}')">
+          <img class="trip-thumb" id="cth-${slug}" src="" alt="" onerror="this.style.opacity=0" style="opacity:0">
+          <div class="trip-info"><strong id="cnm-${slug}">${slug}</strong></div>
+          <span class="trip-arrow">›</span>
+        </div>`).join('');
+      slugs.forEach(async slug => {
+        try {
+          const c = await apiFetch('/api/cocktail/' + slug);
+          const nm = document.getElementById('cnm-' + slug);
+          const th = document.getElementById('cth-' + slug);
+          if (nm) nm.textContent = c.name || slug;
+          if (th && c.photo) { th.src = API_BASE + c.photo; th.style.opacity = 1; }
+        } catch(e) {}
+      });
+    } catch(e) {
+      inner.innerHTML = `<div style="padding:3rem;text-align:center;color:#c0392b">Failed to load: ${e.message}</div>`;
+    }
+  }
+
+  async function editCocktail(slug) {
+    const c = await apiFetch('/api/cocktail/' + slug);
+    currentCocktailSlug = slug;
+    currentCocktail = c;
+    document.getElementById('cocktail-editor-title').textContent = c.name || slug;
+    document.getElementById('cf-name').value = c.name || '';
+    document.getElementById('cf-preview').value = c.preview || '';
+    document.getElementById('cf-ingredients').value = (c.ingredients || []).join('\n');
+    document.getElementById('cf-method').value = c.method || '';
+    const prev = document.getElementById('cf-photo-preview');
+    const urlEl = document.getElementById('cf-photo-url');
+    if (c.photo) { prev.src = API_BASE + c.photo; prev.style.display = 'block'; urlEl.textContent = c.photo; }
+    else { prev.style.display = 'none'; urlEl.textContent = ''; }
+    document.getElementById('cf-photo-input').value = '';
+    showView('view-cocktail-editor');
+  }
+
+  async function saveCocktail() {
+    const data = {
+      ...currentCocktail,
+      slug: currentCocktailSlug,
+      name: document.getElementById('cf-name').value.trim(),
+      preview: document.getElementById('cf-preview').value.trim(),
+      ingredients: document.getElementById('cf-ingredients').value.split('\n').map(s => s.trim()).filter(Boolean),
+      method: document.getElementById('cf-method').value.trim(),
+    };
+    try {
+      await apiFetch('/api/cocktail/' + currentCocktailSlug, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data)
+      });
+      currentCocktail = data;
+      document.getElementById('cocktail-editor-title').textContent = data.name;
+      toast('Saved');
+    } catch(e) { toast('Save failed'); }
+  }
+
+  async function deleteCocktail() {
+    if (!confirm('Delete this cocktail?')) return;
+    try {
+      await apiFetch('/api/cocktail/' + currentCocktailSlug, { method: 'DELETE' });
+      showCocktailList();
+    } catch(e) { toast('Delete failed'); }
+  }
+
+  async function uploadCocktailPhoto(input) {
+    const file = input.files[0];
+    if (!file) return;
+    toast('Uploading…');
+    try {
+      const folder = 'cocktails';
+      const res = await fetch(`${API_BASE}/api/upload/${folder}/${encodeURIComponent(file.name)}`, {
+        method: 'POST', body: file, headers: { 'Content-Type': file.type || 'image/jpeg' }
+      });
+      const data = await res.json();
+      currentCocktail.photo = data.url;
+      const prev = document.getElementById('cf-photo-preview');
+      prev.src = API_BASE + data.url; prev.style.display = 'block';
+      document.getElementById('cf-photo-url').textContent = data.url;
+      toast('Photo uploaded — Save to keep');
+    } catch(e) { toast('Upload failed'); }
+  }
+
+  async function createCocktail() {
+    const name = document.getElementById('new-cocktail-name').value.trim();
+    const slug = document.getElementById('new-cocktail-slug').value.trim();
+    if (!name || !slug) { toast('Name required'); return; }
+    try {
+      await apiFetch('/api/cocktail/' + slug, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slug, name, preview: '', ingredients: [], method: '' })
+      });
+      closeModal('modal-new-cocktail');
+      editCocktail(slug);
+    } catch(e) { toast('Error creating cocktail'); }
   }
 
   // ── EDIT TRIP ───────────────────────────────────────────────────
@@ -404,11 +789,15 @@
       document.getElementById('editor-title').textContent = t.name || slug;
       document.getElementById('f-name').value = t.name || '';
       document.getElementById('f-year').value = t.year || '';
+      document.getElementById('f-start-date').value = t.startDate || '';
+      document.getElementById('f-end-date').value = t.endDate || '';
       document.getElementById('f-country').value = t.country || '';
       document.getElementById('f-city').value = t.city || t.meta || '';
       document.getElementById('f-status').value = t.status || 'published';
       document.getElementById('f-notes').value = t.notes || '';
       setCoverPreview(t.thumbnail || '');
+      clearDirty();
+      setSaveStatus('');
       renderSections();
     } catch (e) {
       document.getElementById('sections-container').innerHTML = `<div style="padding:2rem;color:#c0392b">Error loading trip: ${e.message}</div>`;
@@ -435,11 +824,29 @@
 
   function setAsCover(src) {
     setCoverPreview(src);
-    toast('Cover photo set');
+    toast('Trip cover set');
+  }
+
+  function setSectionHero(src) {
+    currentTrip.sections[currentSI].coverImage = src;
+    markDirty();
+    toast('Section hero set');
   }
 
   // ── SECTIONS ────────────────────────────────────────────────────
+  function normalizeSections() {
+    currentTrip.sections = currentTrip.sections.map(sec => {
+      if (!sec.subsections) {
+        const photos = Array.isArray(sec.photos) ? sec.photos : (sec.photos ? [sec.photos] : []);
+        return { title: sec.title || '', notes: sec.notes || '', subsections: [{ title: '', notes: '', photos }] };
+      }
+      sec.subsections = sec.subsections.map(sub => ({ title: sub.title||'', notes: sub.notes||'', photos: Array.isArray(sub.photos)?sub.photos:[] }));
+      return sec;
+    });
+  }
+
   function renderSections() {
+    normalizeSections();
     const container = document.getElementById('sections-container');
     if (!currentTrip.sections.length) {
       container.innerHTML = '<div style="padding:1rem;color:var(--muted);font-size:0.85rem">No sections yet. Add one above.</div>';
@@ -450,50 +857,180 @@
 
   function buildSection(sec, i) {
     const total = currentTrip.sections.length;
-    const photos = Array.isArray(sec.photos) ? sec.photos : [];
-    const photoCells = photos.map((ph, pi) => buildPhotoCell(ph, i, pi)).join('');
+    const subRows = (sec.subsections || []).map((sub, ssi) => {
+      const count = (sub.photos || []).length;
+      const label = sub.title || 'Photos';
+      return `<div class="sub-row">
+        <span class="sub-row-title">${escAttr(label)}</span>
+        <span class="sub-row-count">${count} photo${count !== 1 ? 's' : ''}</span>
+        <button class="btn-ghost btn-sm sub-row-edit" onclick="openSubsection(${i},${ssi})">${sub.title ? 'Edit →' : 'Add / edit →'}</button>
+        <button class="btn-icon" onclick="deleteSubsection(${i},${ssi})" style="color:#c0392b" title="Delete">×</button>
+      </div>`;
+    }).join('');
     return `
     <div class="section-block" id="sec-${i}">
       <div class="section-head">
-        <input type="text" value="${escAttr(sec.title || '')}" placeholder="Section title (e.g. Day 1 — Arrival)"
-          onchange="currentTrip.sections[${i}].title=this.value">
+        <input type="text" value="${escAttr(sec.title || '')}" placeholder="City / section name"
+          onchange="currentTrip.sections[${i}].title=this.value;markDirty()">
         <div class="section-actions">
           ${i > 0 ? `<button class="btn-icon" onclick="moveSection(${i},-1)" title="Move up">↑</button>` : ''}
           ${i < total-1 ? `<button class="btn-icon" onclick="moveSection(${i},1)" title="Move down">↓</button>` : ''}
-          <button class="btn-icon btn-danger" onclick="deleteSection(${i})" title="Delete section" style="color:#c0392b">×</button>
+          <button class="btn-icon" onclick="deleteSection(${i})" title="Delete section" style="color:#c0392b">×</button>
         </div>
       </div>
-      <div class="photo-grid-admin" id="photos-${i}">${photoCells}</div>
-      <div class="upload-area">
-        <label class="upload-btn-label">
-          <span>＋ Add Photos / Video</span>
-          <input type="file" multiple accept="image/*,video/*,.heic,.heif" style="display:none" onchange="handleUpload(event,${i})">
-        </label>
-        <div class="upload-progress" id="prog-${i}"></div>
+      <div style="padding:0.4rem 0.75rem 0.25rem">
+        <textarea placeholder="Section intro (optional)" rows="2"
+          style="width:100%;border:1px solid var(--border);border-radius:var(--radius);padding:0.4rem 0.6rem;font-size:0.78rem;font-family:'Jost',sans-serif;font-weight:300;resize:vertical;color:var(--muted);background:var(--cream)"
+          oninput="currentTrip.sections[${i}].notes=this.value;markDirty()">${escAttr(sec.notes || '')}</textarea>
+      </div>
+      ${subRows}
+      <div style="padding:0.5rem 0.75rem 0.75rem">
+        <button class="btn-ghost btn-sm" onclick="addSubsection(${i})">＋ Add Subsection</button>
       </div>
     </div>`;
   }
 
-  function buildPhotoCell(ph, si, pi) {
-    const isVideo = /\.(mp4|mov|webm|m4v)$/i.test(ph.src);
+  // ── SUBSECTION EDITOR ────────────────────────────────────────────
+  let currentSI = null, currentSSI = null;
+
+  function openSubsection(si, ssi) {
+    currentSI = si;
+    currentSSI = ssi;
+    renderSubsectionView();
+    showView('view-subsection');
+  }
+
+  function backToTrip() {
+    showView('view-editor');
+    renderSections();
+  }
+
+  function renderSubsectionView() {
+    const sec = currentTrip.sections[currentSI];
+    const sub = sec.subsections[currentSSI];
+    document.getElementById('sub-editor-title').textContent =
+      (sec.title || 'Section') + ' › ' + (sub.title || 'Photos');
+    document.getElementById('sub-title-input').value = sub.title || '';
+    document.getElementById('sub-notes-input').value = sub.notes || '';
+    document.getElementById('sub-upload-prog').textContent = '';
+    // Populate move-all dropdown
+    const sel = document.getElementById('move-all-select');
+    sel.innerHTML = '<option value="">— pick subsection —</option>' +
+      currentTrip.sections.flatMap((s, si) =>
+        s.subsections.map((ss, ssi) => (si === currentSI && ssi === currentSSI) ? '' :
+          `<option value="${si}:${ssi}">${escAttr((s.title||'?') + ' › ' + (ss.title||'Photos'))}</option>`)
+      ).join('');
+    renderSubPhotos();
+  }
+
+  function renderSubPhotos() {
+    const photos = currentTrip.sections[currentSI].subsections[currentSSI].photos || [];
+    document.getElementById('sub-photo-grid').innerHTML = photos.map((ph, pi) => buildPhotoCell(ph, pi, photos.length)).join('');
+  }
+
+  function onSubTitleInput(val) {
+    currentTrip.sections[currentSI].subsections[currentSSI].title = val;
+    document.getElementById('sub-editor-title').textContent =
+      (currentTrip.sections[currentSI].title || 'Section') + ' › ' + (val || 'Photos');
+    markDirty();
+  }
+
+  function onSubNotesInput(val) {
+    currentTrip.sections[currentSI].subsections[currentSSI].notes = val;
+    markDirty();
+  }
+
+  function buildPhotoCell(ph, pi, total) {
+    const src = ph.src || (ph.key ? '/' + ph.key : '');
+    const isVideo = /\.(mp4|mov|webm|m4v)$/i.test(src);
     const media = isVideo
-      ? `<video src="${API_BASE + ph.src}" muted loop playsinline style="width:100%;height:100px;object-fit:cover;display:block"
-           onmouseenter="this.play()" onmouseleave="this.pause()"></video>`
-      : `<img src="${API_BASE + ph.src}" alt="" loading="lazy" onerror="this.style.opacity=0.3">`;
+      ? `<video src="${API_BASE + src}" muted loop playsinline draggable="false" style="width:100%;height:100px;object-fit:cover;display:block;pointer-events:none" onmouseenter="this.play()" onmouseleave="this.pause()"></video>`
+      : `<img src="${API_BASE + src}" alt="" loading="lazy" draggable="false" style="pointer-events:none" onerror="this.style.opacity=0.3">`;
+    const allOpts = currentTrip.sections.flatMap((sec, si) =>
+      sec.subsections.map((s, ssi) => (si === currentSI && ssi === currentSSI) ? '' :
+        `<option value="${si}:${ssi}">${escAttr((sec.title||'?') + ' › ' + (s.title||'Photos'))}</option>`)
+    ).join('');
+    const moveSelect = `<select style="font-size:0.65rem;border:none;background:transparent;color:var(--muted);max-width:80px;cursor:pointer" onchange="moveToSub(${pi},this.value);this.value=''">
+        <option value="">Move→</option>${allOpts}
+      </select>`;
     return `
-    <div class="photo-cell">
+    <div class="photo-cell" draggable="true"
+      ondragstart="dragStart(event,${pi})"
+      ondragend="dragEnd(event)"
+      ondragover="dragOver(event)"
+      ondragleave="dragLeave(event)"
+      ondrop="dragDrop(event,${pi})">
       ${media}
-      <input class="photo-cell-caption" type="text" placeholder="Caption…" value="${escAttr(ph.caption || '')}"
-        onchange="currentTrip.sections[${si}].photos[${pi}].caption=this.value">
-      ${!isVideo ? `<div class="photo-cover-btn">
-        <button class="btn-primary btn-sm" onclick="setAsCover('${escAttr(ph.src)}')">★ Cover</button>
+      ${!isVideo ? `<div class="photo-cover-btn" style="display:flex;flex-direction:column;gap:2px">
+        <button class="btn-primary btn-sm" style="font-size:0.62rem;padding:0.2rem 0.4rem" onclick="setAsCover('${escAttr(src)}')">Trip cover</button>
+        <button class="btn-ghost btn-sm" style="font-size:0.62rem;padding:0.2rem 0.4rem;background:rgba(255,255,255,0.85)" onclick="setSectionHero('${escAttr(src)}')">Section hero</button>
       </div>` : ''}
-      <div class="photo-actions">
-        ${pi > 0 ? `<button class="btn-icon" onclick="movePhoto(${si},${pi},-1)" title="Move left">←</button>` : ''}
-        ${pi < currentTrip.sections[si].photos.length-1 ? `<button class="btn-icon" onclick="movePhoto(${si},${pi},1)" title="Move right">→</button>` : ''}
-        <button class="btn-icon" onclick="deletePhoto(${si},${pi})" style="color:#c0392b" title="Remove">×</button>
+      <div class="photo-delete-btn">
+        <button class="btn-icon" onclick="deletePhoto(${pi})" style="color:#c0392b;background:rgba(255,255,255,0.85);border-radius:3px" title="Remove">×</button>
+      </div>
+      <input class="photo-cell-caption" type="text" placeholder="Caption…" value="${escAttr(ph.caption || '')}"
+        style="width:100%;border:none;border-top:1px solid var(--border);padding:0.3rem 0.4rem;font-size:0.68rem;font-family:inherit;background:#faf9f6;color:var(--ink)"
+        onchange="currentTrip.sections[currentSI].subsections[currentSSI].photos[${pi}].caption=this.value;markDirty()">
+      <div class="photo-caption-row" style="justify-content:flex-end">
+        ${moveSelect}
       </div>
     </div>`;
+  }
+
+  let dragSrcIdx = null;
+
+  function dragStart(e, pi) {
+    dragSrcIdx = pi;
+    setTimeout(() => e.currentTarget.classList.add('dragging'), 0);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', pi);
+  }
+
+  function dragEnd(e) {
+    e.currentTarget.classList.remove('dragging');
+    document.querySelectorAll('.drag-over').forEach(el => el.classList.remove('drag-over'));
+  }
+
+  function dragOver(e) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    e.currentTarget.classList.add('drag-over');
+  }
+
+  function dragLeave(e) {
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      e.currentTarget.classList.remove('drag-over');
+    }
+  }
+
+  function dragDrop(e, pi) {
+    e.preventDefault();
+    e.currentTarget.classList.remove('drag-over');
+    if (dragSrcIdx === null || dragSrcIdx === pi) return;
+    const photos = currentTrip.sections[currentSI].subsections[currentSSI].photos;
+    const [moved] = photos.splice(dragSrcIdx, 1);
+    photos.splice(pi, 0, moved);
+    dragSrcIdx = null;
+    markDirty();
+    renderSubPhotos();
+  }
+
+  function moveToSub(pi, target) {
+    const [tsi, tssi] = target.split(':').map(Number);
+    const from = currentTrip.sections[currentSI].subsections[currentSSI].photos;
+    const [photo] = from.splice(pi, 1);
+    currentTrip.sections[tsi].subsections[tssi].photos.push(photo);
+    markDirty();
+    renderSubPhotos();
+  }
+
+  function moveAllToSub(target) {
+    if (!target) return;
+    const [tsi, tssi] = target.split(':').map(Number);
+    const from = currentTrip.sections[currentSI].subsections[currentSSI].photos;
+    currentTrip.sections[tsi].subsections[tssi].photos.push(...from.splice(0));
+    markDirty();
+    renderSubPhotos();
   }
 
   function escAttr(s) {
@@ -502,9 +1039,9 @@
 
   // ── SECTION OPERATIONS ──────────────────────────────────────────
   function addSection() {
-    currentTrip.sections.push({ title: '', photos: [] });
+    currentTrip.sections.push({ title: '', notes: '', subsections: [{ title: '', notes: '', photos: [] }] });
+    markDirty();
     renderSections();
-    // Focus the new section title
     setTimeout(() => {
       const inputs = document.querySelectorAll('.section-head input');
       if (inputs.length) inputs[inputs.length - 1].focus();
@@ -512,8 +1049,9 @@
   }
 
   function deleteSection(i) {
-    if (!confirm('Delete this section and all its photos from the editor? (Photos remain in storage)')) return;
+    if (!confirm('Delete this section? (Photos remain in storage)')) return;
     currentTrip.sections.splice(i, 1);
+    markDirty();
     renderSections();
   }
 
@@ -522,29 +1060,59 @@
     const j = i + dir;
     if (j < 0 || j >= s.length) return;
     [s[i], s[j]] = [s[j], s[i]];
-    renderSections();
-    toast(dir < 0 ? 'Section moved up' : 'Section moved down');
-  }
-
-  // ── PHOTO OPERATIONS ────────────────────────────────────────────
-  function deletePhoto(si, pi) {
-    currentTrip.sections[si].photos.splice(pi, 1);
+    markDirty();
     renderSections();
   }
 
-  function movePhoto(si, pi, dir) {
-    const photos = currentTrip.sections[si].photos;
+  // ── SUBSECTION OPERATIONS ────────────────────────────────────────
+  function addSubsection(si) {
+    const ssi = currentTrip.sections[si].subsections.length;
+    currentTrip.sections[si].subsections.push({ title: '', notes: '', photos: [] });
+    markDirty();
+    openSubsection(si, ssi);
+  }
+
+  function deleteSubsection(si, ssi) {
+    if (!confirm('Delete this subsection? (Photos remain in storage)')) return;
+    currentTrip.sections[si].subsections.splice(ssi, 1);
+    markDirty();
+    renderSections();
+  }
+
+  // ── PHOTO OPERATIONS (subsection editor) ────────────────────────
+  async function deletePhoto(pi) {
+    const photos = currentTrip.sections[currentSI].subsections[currentSSI].photos;
+    const ph = photos[pi];
+    const src = ph && (ph.src || (ph.key ? '/' + ph.key : ''));
+    const kind = /\.(mp4|mov|webm|m4v)$/i.test(src || '') ? 'video' : 'photo';
+    if (!confirm('Delete this ' + kind + '? It will be removed from the site and permanently deleted.')) return;
+    photos.splice(pi, 1);
+    renderSubPhotos();
+    await saveTrip();
+    if (isDirty || !src || !src.startsWith('/images/')) return; // save failed or not a stored file
+    // keep the file if it is still used elsewhere (trip cover, section hero, another subsection)
+    if (JSON.stringify(currentTrip).includes(JSON.stringify(src).slice(1, -1))) return;
+    try {
+      const r = await fetch(`${API_BASE}/api/file/${src.slice(8)}`, { method: 'DELETE' });
+      if (!r.ok) throw new Error(r.status);
+      toast('Deleted');
+    } catch (e) { toast('Removed from page, but the file could not be deleted from storage'); }
+  }
+
+  function movePhoto(pi, dir) {
+    const photos = currentTrip.sections[currentSI].subsections[currentSSI].photos;
     const j = pi + dir;
     if (j < 0 || j >= photos.length) return;
     [photos[pi], photos[j]] = [photos[j], photos[pi]];
-    renderSections();
+    markDirty();
+    renderSubPhotos();
   }
 
   // ── UPLOAD ──────────────────────────────────────────────────────
-  async function handleUpload(event, sIdx) {
+  async function handleSubUpload(event) {
     const files = Array.from(event.target.files);
     if (!files.length) return;
-    const prog = document.getElementById('prog-' + sIdx);
+    const prog = document.getElementById('sub-upload-prog');
     let done = 0;
     prog.textContent = `Uploading 0 / ${files.length}…`;
 
@@ -553,25 +1121,22 @@
       if (file.type.startsWith('video/')) {
         toUpload = file;
       } else {
-        try {
-          toUpload = await convertIfHeic(file);
-        } catch (e) {
+        const result = await convertIfHeic(file, prog);
+        if (result.failed) {
+          toast(`❌ Could not convert ${file.name} — please convert to JPEG first`);
           done++;
           prog.textContent = `Uploading ${done} / ${files.length}…`;
           continue;
         }
+        toUpload = result.file;
       }
       const fname = toUpload.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       try {
-        const res = await fetch(`${API_BASE}/api/upload/${uploadFolder}/${fname}`, {
-          method: 'POST',
-          headers: { 'Content-Type': toUpload.type || 'image/jpeg' },
-          body: toUpload
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (!currentTrip.sections[sIdx].photos) currentTrip.sections[sIdx].photos = [];
-          currentTrip.sections[sIdx].photos.push({ src: data.url, caption: '' });
+        const data = await uploadMedia(toUpload, fname, prog);
+        {
+          currentTrip.sections[currentSI].subsections[currentSSI].photos.push({ src: data.url, caption: '' });
+          markDirty();
+          renderSubPhotos();
         }
       } catch (e) {
         toast('Upload failed: ' + fname);
@@ -581,14 +1146,270 @@
     }
     prog.textContent = `${done} file${done !== 1 ? 's' : ''} added`;
     event.target.value = '';
-    renderSections();
+  }
+
+  // ── UPLOADS ─────────────────────────────────────────────────────
+  // Photos and short videos go up in one request; big videos (over ~90 MB,
+  // which most phone videos are) go up in 50 MB chunks so they aren't rejected.
+  const MP_THRESHOLD = 90 * 1024 * 1024, MP_CHUNK = 50 * 1024 * 1024;
+  async function uploadMedia(file, fname, prog) {
+    let type = file.type || 'image/jpeg';
+    if (type === 'video/quicktime') type = 'video/mp4'; // lets Chrome play iPhone .mov files
+    if (file.size <= MP_THRESHOLD) {
+      const res = await fetch(`${API_BASE}/api/upload/${uploadFolder}/${fname}`, { method: 'POST', headers: { 'Content-Type': type }, body: file });
+      if (!res.ok) throw new Error('upload failed (' + res.status + ')');
+      return res.json();
+    }
+    const base = `${API_BASE}/api/upload-mp`, p = `${uploadFolder}/${fname}`;
+    const c = await fetch(`${base}/create/${p}`, { method: 'POST', headers: { 'X-File-Type': type } });
+    if (!c.ok) throw new Error('upload failed (' + c.status + ')');
+    const { uploadId } = await c.json();
+    const q = 'uploadId=' + encodeURIComponent(uploadId);
+    const parts = [], n = Math.ceil(file.size / MP_CHUNK), mb = Math.round(file.size / 1048576);
+    try {
+      for (let i = 0; i < n; i++) {
+        if (prog) prog.textContent = `Uploading video (${mb} MB) — ${Math.round(i / n * 100)}%…`;
+        let r = null, tries = 0;
+        while (true) {
+          r = await fetch(`${base}/part/${p}?${q}&part=${i + 1}`, { method: 'PUT', body: file.slice(i * MP_CHUNK, (i + 1) * MP_CHUNK) }).catch(() => null);
+          if (r && r.ok) break;
+          if (++tries >= 3) throw new Error('upload failed on chunk ' + (i + 1) + ' of ' + n);
+          await new Promise(s => setTimeout(s, 2000 * tries));
+        }
+        parts.push(await r.json());
+      }
+      const d = await fetch(`${base}/complete/${p}?${q}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parts }) });
+      if (!d.ok) throw new Error('upload failed finishing (' + d.status + ')');
+      return d.json();
+    } catch (e) {
+      fetch(`${base}/abort/${p}?${q}`, { method: 'POST' }).catch(() => {});
+      throw e;
+    }
+  }
+
+  // ── GOOGLE PHOTOS PICKER ────────────────────────────────────────
+  // Uses the Google Photos Picker API: the person picks photos in Google's own
+  // picker, then we download them (as JPEG) and upload via /api/upload.
+  const GP_CLIENT_ID = '661472756552-f1r6dolevfjpot5o3mdo0p3v6kidunfu.apps.googleusercontent.com';
+  const GP_SCOPE = 'https://www.googleapis.com/auth/photospicker.mediaitems.readonly';
+  const GP_API = 'https://photospicker.googleapis.com/v1';
+  let gpToken = null, gpTokenExp = 0, gpTokenClient = null, gpBusy = false, gpSession = null, gpCancelled = false;
+
+  function gpLoadGis() {
+    if (window.google && google.accounts && google.accounts.oauth2) return Promise.resolve();
+    if (window._gpGisPromise) return window._gpGisPromise;
+    window._gpGisPromise = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.onload = res;
+      s.onerror = () => { window._gpGisPromise = null; rej(new Error('Could not load Google sign-in')); };
+      document.head.appendChild(s);
+    });
+    return window._gpGisPromise;
+  }
+  gpLoadGis().catch(() => {}); // preload so the tap can open Google sign-in straight away
+
+  function gpGetToken() {
+    if (gpToken && Date.now() < gpTokenExp - 60000) return Promise.resolve(gpToken);
+    return new Promise((res, rej) => {
+      if (!gpTokenClient) {
+        gpTokenClient = google.accounts.oauth2.initTokenClient({ client_id: GP_CLIENT_ID, scope: GP_SCOPE, callback: () => {} });
+      }
+      gpTokenClient.callback = (r) => {
+        if (r.error) return rej(new Error(r.error_description || r.error));
+        gpToken = r.access_token;
+        gpTokenExp = Date.now() + (Number(r.expires_in) || 3600) * 1000;
+        res(gpToken);
+      };
+      gpTokenClient.error_callback = (e) => rej(new Error(e && e.type === 'popup_closed' ? 'Google sign-in was closed' : 'Google sign-in failed' + (e && e.type ? ' (' + e.type + ')' : '')));
+      gpTokenClient.requestAccessToken({ prompt: '' });
+    });
+  }
+
+  async function gpApi(path, opts = {}) {
+    const res = await fetch(GP_API + path, Object.assign({}, opts, { headers: Object.assign({}, opts.headers || {}, { Authorization: 'Bearer ' + gpToken }) }));
+    if (!res.ok) {
+      if (res.status === 401) gpToken = null;
+      throw new Error('Google Photos error ' + res.status);
+    }
+    return res.status === 204 ? null : res.json();
+  }
+
+  function gpSecs(s, dflt) { const n = parseFloat(s); return isNaN(n) ? dflt : n; }
+
+  async function gpWaitForPick(session) {
+    const pc = session.pollingConfig || {};
+    let interval = gpSecs(pc.pollInterval, 4) * 1000;
+    const deadline = Date.now() + Math.min(gpSecs(pc.timeoutIn, 1800), 1800) * 1000;
+    while (!gpCancelled && Date.now() < deadline) {
+      await new Promise(r => setTimeout(r, Math.max(interval, 2000)));
+      if (gpCancelled) break;
+      const s = await gpApi('/sessions/' + encodeURIComponent(session.id));
+      if (s.mediaItemsSet) return true;
+      if (s.pollingConfig && s.pollingConfig.pollInterval) interval = gpSecs(s.pollingConfig.pollInterval, 4) * 1000;
+    }
+    if (!gpCancelled) toast('Google Photos selection timed out — try again');
+    return false;
+  }
+
+  function gpCancel() {
+    gpCancelled = true;
+    document.getElementById('modal-gp').classList.remove('open');
+  }
+
+  async function gpListItems(sessionId) {
+    let items = [], pageToken = '';
+    do {
+      const r = await gpApi('/mediaItems?sessionId=' + encodeURIComponent(sessionId) + '&pageSize=100' +
+        (pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''));
+      items = items.concat(r.mediaItems || []);
+      pageToken = r.nextPageToken || '';
+    } while (pageToken);
+    return items;
+  }
+
+  const GP_EXT = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/heic': '.heic', 'image/heif': '.heic' };
+
+  async function gpImport(items, si, ssi) {
+    const prog = document.getElementById('sub-upload-prog');
+    const target = currentTrip.sections[si].subsections[ssi];
+    const total = items.length;
+    let done = 0, added = 0;
+    prog.textContent = `Importing 0 / ${total} from Google Photos…`;
+    for (const it of items) {
+      const mf = it.mediaFile || {};
+      const isVideo = it.type === 'VIDEO' || /^video\//.test(mf.mimeType || '');
+      try {
+        // =w2400-h2400 returns a resized JPEG (also for HEIC originals); =dv downloads a video
+        if (isVideo) {
+          // Google's video server blocks browser downloads, so the site's server fetches it
+          const vname = ((mf.filename || 'video').replace(/\.[^.]+$/, '') + '_' + String(it.id || Date.now()).slice(-6) + (((mf.filename || '').match(/\.[^.]+$/) || ['.mp4'])[0])).replace(/[^a-zA-Z0-9._-]/g, '_');
+          prog.textContent = 'Copying video ' + (done + 1) + ' of ' + total + ' from Google Photos (can take a minute)…';
+          const vr = await fetch(`${API_BASE}/api/gp-fetch/${uploadFolder}/${vname}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: mf.baseUrl + '=dv', token: gpToken }) });
+          const vd = await vr.json().catch(() => ({}));
+          if (!vr.ok || !vd.url) throw new Error(vd.error || ('video copy failed (' + vr.status + ')'));
+          target.photos.push({ src: vd.url, caption: '' });
+          added++;
+          markDirty();
+          if (currentSI === si && currentSSI === ssi) renderSubPhotos();
+          done++;
+          prog.textContent = `Importing ${done} / ${total} from Google Photos…`;
+          continue;
+        }
+        const res = await fetch(mf.baseUrl + (isVideo ? '=dv' : '=w2400-h2400'), { headers: { Authorization: 'Bearer ' + gpToken } });
+        if (!res.ok) throw new Error('download failed (' + res.status + ')');
+        const blob = await res.blob();
+        const type = (blob.type || (isVideo ? 'video/mp4' : 'image/jpeg')).split(';')[0];
+        const base = (mf.filename || 'photo').replace(/\.[^.]+$/, '') + '_' + String(it.id || Date.now()).slice(-6);
+        const ext = isVideo ? (((mf.filename || '').match(/\.[^.]+$/) || ['.mp4'])[0]) : (GP_EXT[type] || '.jpg');
+        let file = new File([blob], base + ext, { type });
+        if (!isVideo && /heic|heif/i.test(type)) {
+          const r = await convertIfHeic(file, prog);
+          if (r.failed) throw new Error('could not convert HEIC');
+          file = r.file;
+        }
+        const fname = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        const data = await uploadMedia(file, fname, prog);
+        target.photos.push({ src: data.url, caption: '' });
+        added++;
+        markDirty();
+        if (currentSI === si && currentSSI === ssi) renderSubPhotos();
+      } catch (e) {
+        console.error('Google Photos import failed:', mf.filename, e);
+        toast('❌ Skipped ' + (mf.filename || 'an item') + ' — ' + e.message);
+      }
+      done++;
+      prog.textContent = `Importing ${done} / ${total} from Google Photos…`;
+    }
+    if (added) await saveTrip();
+    prog.textContent = `${added} of ${total} added from Google Photos` + (added ? ' and saved' : '');
+  }
+
+  // A pick in progress is remembered in this browser, so the import still
+  // finishes if the admin page was closed or reloaded while choosing photos.
+  const GP_PENDING_KEY = 'gpPending';
+  function gpSavePending(p) { try { localStorage.setItem(GP_PENDING_KEY, JSON.stringify(p)); } catch (e) {} }
+  function gpClearPending() { try { localStorage.removeItem(GP_PENDING_KEY); } catch (e) {} }
+  function gpLoadPending() {
+    try {
+      const p = JSON.parse(localStorage.getItem(GP_PENDING_KEY) || 'null');
+      if (p && p.exp > Date.now() + 60000) return p;
+      if (p) gpClearPending();
+    } catch (e) {}
+    return null;
+  }
+
+  function gpShowWaiting(pickerUri) {
+    document.getElementById('gp-body').innerHTML = `
+      <p style="font-size:0.88rem;line-height:1.6;margin-bottom:1rem">Choose your photos in Google Photos and tap <b>Done</b>, then come back to this page — they'll be added automatically.</p>
+      ${pickerUri ? `<a class="btn btn-primary" href="${escAttr(pickerUri)}" target="_blank" rel="noopener" style="text-decoration:none;display:inline-block">Open Google Photos</a>` : ''}
+      <div id="gp-status" style="font-size:0.78rem;color:var(--muted);margin-top:1rem">Waiting for your selection…</div>`;
+    document.getElementById('modal-gp').classList.add('open');
+  }
+
+  async function gpRun(p) {
+    gpBusy = true; gpCancelled = false;
+    gpToken = p.token; gpTokenExp = p.exp;
+    gpSession = { id: p.sessionId };
+    try {
+      gpShowWaiting(p.pickerUri);
+      const picked = await gpWaitForPick({ id: p.sessionId, pollingConfig: { pollInterval: '3s', timeoutIn: String(Math.max(60, (p.exp - Date.now()) / 1000 - 120)) + 's' } });
+      if (!picked) return;
+      document.getElementById('modal-gp').classList.remove('open');
+      const items = await gpListItems(p.sessionId);
+      if (!items.length) { toast('No photos were selected'); return; }
+      await gpImport(items, p.si, p.ssi);
+    } catch (e) {
+      console.error(e);
+      toast('❌ ' + e.message);
+    } finally {
+      gpBusy = false;
+      gpClearPending();
+      document.getElementById('modal-gp').classList.remove('open');
+      if (gpSession && gpToken) {
+        fetch(GP_API + '/sessions/' + encodeURIComponent(gpSession.id), { method: 'DELETE', headers: { Authorization: 'Bearer ' + gpToken } }).catch(() => {});
+      }
+      gpSession = null;
+    }
+  }
+
+  async function addFromGooglePhotos() {
+    if (gpBusy) { document.getElementById('modal-gp').classList.add('open'); return; }
+    if (!(window.google && google.accounts && google.accounts.oauth2)) {
+      toast('Loading Google… tap again in a moment');
+      gpLoadGis().catch(e => toast('❌ ' + e.message));
+      return;
+    }
+    const si = currentSI, ssi = currentSSI;
+    try {
+      await gpGetToken();
+      const s = await gpApi('/sessions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const p = { sessionId: s.id, pickerUri: s.pickerUri, token: gpToken, exp: gpTokenExp, slug: currentSlug, si, ssi };
+      gpSavePending(p);
+      await gpRun(p);
+    } catch (e) {
+      console.error(e);
+      toast('❌ ' + e.message);
+    }
+  }
+
+  async function gpResume() {
+    const p = gpLoadPending();
+    if (!p) return;
+    await editTrip(p.slug);
+    if (!currentTrip || !currentTrip.sections[p.si] || !currentTrip.sections[p.si].subsections[p.ssi]) { gpClearPending(); return; }
+    openSubsection(p.si, p.ssi);
+    toast('Picking up your Google Photos selection…');
+    await gpRun(p);
   }
 
   // ── SAVE TRIP ───────────────────────────────────────────────────
   function setSaveStatus(msg, cls) {
-    const el = document.getElementById('save-status');
-    el.textContent = msg;
-    el.className = 'save-status' + (cls ? ' ' + cls : '');
+    ['save-status', 'sub-save-status'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.textContent = msg; el.className = 'save-status' + (cls ? ' ' + cls : ''); }
+    });
   }
 
   async function saveTrip() {
@@ -596,6 +1417,8 @@
     const trip = Object.assign({}, currentTrip, {
       name: document.getElementById('f-name').value,
       year: parseInt(document.getElementById('f-year').value) || currentTrip.year,
+      startDate: document.getElementById('f-start-date').value || undefined,
+      endDate: document.getElementById('f-end-date').value || undefined,
       status: document.getElementById('f-status').value,
       notes: document.getElementById('f-notes').value,
       country: document.getElementById('f-country').value,
@@ -610,6 +1433,7 @@
         body: JSON.stringify(trip)
       });
       currentTrip = trip;
+      clearDirty();
       document.getElementById('editor-title').textContent = trip.name || currentSlug;
       setSaveStatus('Saved ✓', 'saved');
       toast('Saved!');
@@ -631,8 +1455,11 @@
   }
 
   // ── INIT ────────────────────────────────────────────────────────
+  localStorage.setItem('ba', '1');
   const editParam = new URLSearchParams(window.location.search).get('edit');
-  if (editParam) {
+  if (gpLoadPending()) {
+    gpResume();
+  } else if (editParam) {
     editTrip(editParam);
   } else {
     showList();
