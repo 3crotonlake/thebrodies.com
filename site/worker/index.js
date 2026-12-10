@@ -342,18 +342,22 @@ async function removeTrip(env, ctx, id, canDeletePhotos) {
 }
 
 // ---------- places ----------
+// A place usually has a pin on the map; one with onMap false (e.g. "More Photos") is a tile only and needs no spot.
 function placeFields(b) {
-  const lat = Number(b.lat), lng = Number(b.lng);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
-  return { name: str(b.name, 160), lat, lng, date: str(b.date, 10), endDate: str(b.endDate, 10) };
+  const onMap = b.onMap !== false && b.onMap !== 'false';
+  let lat = Number(b.lat), lng = Number(b.lng);
+  const ok = Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+  if (!ok) { if (onMap) return null; lat = 0; lng = 0; }
+  return { name: str(b.name, 160), lat, lng, onMap, date: str(b.date, 10), endDate: str(b.endDate, 10) };
 }
+const noCountry = { country: '', state: '' };
 
 async function createPlace(env, id, body) {
   const trip = await loadTrip(env, id);
   if (!trip) throw tripNotFound();
   const f = placeFields(body);
   if (!f || !f.name) throw new HttpError(400, 'A place needs a name and a spot on the map.');
-  const place = { id: uuid(), ...f, partId: partOf(trip, body.partId), notes: '', ...(await lookupCountry(f.lat, f.lng)) };
+  const place = { id: uuid(), ...f, partId: partOf(trip, body.partId), notes: '', ...(f.onMap ? await lookupCountry(f.lat, f.lng) : noCountry) };
   trip.places.push(place);
   await saveTrip(env, trip);
   return json(place);
@@ -368,7 +372,8 @@ async function updatePlace(env, id, pid, body) {
   const moved = f.lat !== place.lat || f.lng !== place.lng;
   Object.assign(place, f);
   if (body.partId !== undefined) place.partId = partOf(trip, body.partId);
-  if (moved || !place.country) Object.assign(place, await lookupCountry(f.lat, f.lng));
+  if (!f.onMap) Object.assign(place, noCountry);
+  else if (moved || !place.country) Object.assign(place, await lookupCountry(f.lat, f.lng));
   await saveTrip(env, trip);
   return json(place);
 }
@@ -382,6 +387,7 @@ async function placeOrder(env, id, body) {
   const slots = trip.places.map((p, i) => (ids.includes(p.id) ? i : -1)).filter((i) => i >= 0);
   const byId = Object.fromEntries(trip.places.map((p) => [p.id, p]));
   ids.forEach((pid, k) => { trip.places[slots[k]] = byId[pid]; });
+  trip.manualOrder = true; // from now on the page keeps this order instead of sorting by date
   await saveTrip(env, trip);
   return json({ ok: true });
 }

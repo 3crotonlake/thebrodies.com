@@ -65,7 +65,8 @@ const coverOf = (t) => t.photos.find((p) => p.id === t.coverPhotoId) || t.photos
 const placeCover = (t, pl) => t.photos.find((p) => p.id === pl.coverPhotoId) || t.photos.find((p) => p.placeId === pl.id);
 const baseOf = (o) => (o.area ? '/api/entries/' : '/api/trips/') + o.id; // an entry has an `area`, a trip doesn't
 const sortedTrips = () => [...state.trips].sort((a, b) => (b.startDate || '').localeCompare(a.startDate || ''));
-const sortedPlaces = (t) => [...t.places].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
+const onMap = (p) => p.onMap !== false; // tiles like "More Photos" can be left off the map
+const sortedPlaces = (t) => t.manualOrder ? [...t.places] : [...t.places].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'));
 
 async function refresh() {
   const r = await fetch('/api/data', { credentials: 'same-origin' });
@@ -487,11 +488,19 @@ function tripModal(trip) {
 
 // ---------- place form ----------
 function placeModal(trip, place, defaultPartId) {
+  // the tiles this place sits among (same part of the trip), in page order, for the Position box
+  const partNow = place ? place.partId || null : defaultPartId || null;
+  const peers = sortedPlaces(trip).filter((p) => (p.partId || null) === partNow && (!place || p.id !== place.id));
+  const posNow = place ? sortedPlaces(trip).filter((p) => (p.partId || null) === partNow).findIndex((p) => p.id === place.id) + 1 : peers.length + 1;
   const m = modal(`<h2>${place ? 'Edit place' : 'Add a place'}</h2><form>
+    <label class="chk" style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="onMap" style="width:auto;margin:0" ${!place || onMap(place) ? 'checked' : ''}> Show on the map, with a number</label>
+    <div id="mapbits">
     <label>Search for it<div class="row"><input id="q" placeholder="e.g. Colosseum, Rome" autocomplete="off"><button type="button" id="go">Search</button></div></label>
     <div class="results" id="results"></div>
     <div class="pickmap" id="pickmap"></div>
-    <p class="hint" id="coords">Search above, or click the map to drop a pin.</p>
+    <p class="hint" id="coords">Type the city and country above (e.g. Battambang, Cambodia), then pick it from the list.</p>
+    </div>
+    <label>Position <span class="hint">— where this tile goes on the page (1 = first)</span><input type="number" id="pos" min="1" max="${peers.length + 1}" value="${posNow}" style="max-width:90px"></label>
     <label>Name<input name="name" value="${esc(place?.name)}" required placeholder="What do you want to call this place?"></label>
     ${partSelect(trip, place ? place.partId : defaultPartId)}
     <label>Dates visited <span class="hint" id="visitHint"></span><input type="text" id="visitDates" placeholder="Click to choose the day(s)" readonly></label>
@@ -508,7 +517,9 @@ function placeModal(trip, place, defaultPartId) {
     if (zoom) pm.setView([lat, lng], zoom);
     $('#coords', el).textContent = `Pin set at ${lat.toFixed(4)}, ${lng.toFixed(4)} — click the map to move it.`;
   };
-  if (place) setPick(place.lat, place.lng, 11); else pm.setView([25, 10], 2);
+  if (place && onMap(place)) setPick(place.lat, place.lng, 11); else pm.setView([25, 10], 2);
+  const mapBox = $('#onMap', el), showBits = () => { $('#mapbits', el).hidden = !mapBox.checked; if (mapBox.checked) setTimeout(() => pm.invalidateSize(), 50); };
+  mapBox.onchange = showBits; showBits();
   pm.on('click', (e) => setPick(e.latlng.lat, e.latlng.lng));
   setTimeout(() => pm.invalidateSize(), 50);
 
@@ -554,11 +565,21 @@ function placeModal(trip, place, defaultPartId) {
 
   el.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
-    if (!pick) { $('.error', el).textContent = 'Please search for the place or click the map to drop a pin.'; return; }
-    const f = { ...Object.fromEntries(new FormData(e.target)), ...pick };
+    const shown = mapBox.checked;
+    if (shown && !pick) { $('.error', el).textContent = 'Please type the city above and pick it from the list (or click the map).'; return; }
+    const f = { ...Object.fromEntries(new FormData(e.target)), ...(pick || {}), onMap: shown };
     try {
-      if (place) await api(`/api/trips/${trip.id}/places/${place.id}`, { json: f, method: 'PUT' });
-      else await api(`/api/trips/${trip.id}/places`, { json: f });
+      let saved;
+      if (place) saved = await api(`/api/trips/${trip.id}/places/${place.id}`, { json: f, method: 'PUT' });
+      else saved = await api(`/api/trips/${trip.id}/places`, { json: f });
+      // put the tile at the chosen position among the others in the same part of the trip
+      const pid = place ? place.id : saved.id;
+      const partAfter = f.partId !== undefined ? f.partId || null : partNow;
+      if (pid && partAfter === partNow) {
+        const pos = Math.min(Math.max(parseInt($('#pos', el).value, 10) || posNow, 1), peers.length + 1);
+        const ids = peers.map((p) => p.id); ids.splice(pos - 1, 0, pid);
+        if (pos !== posNow || !place) await api(`/api/trips/${trip.id}/place-order`, { method: 'PUT', json: { ids } });
+      }
       pm.remove(); m.close(); await refresh(); route();
     } catch (err) { $('.error', el).textContent = err.message; }
   };
@@ -958,10 +979,11 @@ const splitHead = (title, meta, photo, extra = '') => `<div class="split">
 // The numbered cards for a list of stops (the whole trip, or one part of it). When the trip has parts, an editor can move stops into them.
 const placeCardsHtml = (trip, list) => {
   const mover = state.admin && (trip.parts || []).length > 0;
-  const cards = list.map((p, i) => {
-    const pc = placeCover(trip, p);
+  let n = 0;
+  const cards = list.map((p) => {
+    const pc = placeCover(trip, p), i = onMap(p) ? n++ : -1;
     return `<div class="pcardwrap" data-place="${p.id}"><a class="pcard" href="#/trip/${trip.id}/place/${p.id}">
-      <div class="pimg zcov" ${pc ? `style="${zcov(pc, p.cropTile)}"` : ''}><span class="num" style="background:${groupColor(trip)}">${i + 1}</span></div>
+      <div class="pimg zcov" ${pc ? `style="${zcov(pc, p.cropTile)}"` : ''}>${i >= 0 ? `<span class="num" style="background:${groupColor(trip)}">${i + 1}</span>` : ''}</div>
       <div class="pbody"><h3>${esc(p.name)}</h3>
       <div class="meta">${esc(fmtRangeNoYear(p.date, p.endDate))}</div></div></a>
       ${mover ? `<button type="button" class="tile-edit pmove" title="Move to a part of the trip" aria-label="Move ${esc(p.name)} to a part">⇄</button>` : ''}</div>`;
@@ -1030,7 +1052,7 @@ function placeToPartModal(trip, ids, fromPartId) {
     try {
       for (const id of ids) {
         const p = trip.places.find((x) => x.id === id);
-        await api(`/api/trips/${trip.id}/places/${id}`, { method: 'PUT', json: { name: p.name, lat: p.lat, lng: p.lng, date: p.date, endDate: p.endDate, partId: b.dataset.p } });
+        await api(`/api/trips/${trip.id}/places/${id}`, { method: 'PUT', json: { name: p.name, lat: p.lat, lng: p.lng, onMap: onMap(p), date: p.date, endDate: p.endDate, partId: b.dataset.p } });
       }
       m.close(); await refresh(); route(); toast(ids.length === 1 ? 'Moved' : `Moved ${ids.length} places`);
     } catch (err) { $('.error', m.el).textContent = err.message; }
@@ -1039,6 +1061,7 @@ function placeToPartModal(trip, ids, fromPartId) {
 
 // The map of a trip or of one part: numbered pins joined by a dotted line, or plain pins when `numbered` is false (a trip made of several parts).
 function mountTripMap(trip, list, numbered) {
+  list = list.filter(onMap);
   if (!list.length) { if (map) { map.remove(); map = null; } return; }
   const m = newMap('map');
   const pts = list.map((p, i) => {
