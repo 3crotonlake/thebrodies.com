@@ -110,6 +110,7 @@ async function route(request, env, ctx) {
     }
     if (id && seg[2] === 'move-section' && method === 'PUT') return moveSection(env, id, body);
     if (id && seg[2] === 'sort-photos' && method === 'PUT') return sortPhotos(env, id, body);
+    if (id && seg[2] === 'place-order' && method === 'PUT') return placeOrder(env, id, body);
     if (id && seg[2] === 'parts') {
       if (method === 'POST' && !seg[3]) return createPart(env, id, body);
       const part = seg[3];
@@ -370,6 +371,19 @@ async function updatePlace(env, id, pid, body) {
   if (moved || !place.country) Object.assign(place, await lookupCountry(f.lat, f.lng));
   await saveTrip(env, trip);
   return json(place);
+}
+
+// Dragging place tiles into a new order: the browser sends the ids in their new order (all of a trip's places,
+// or just the ones shown on one page); those places swap into each other's slots and the rest stay put.
+async function placeOrder(env, id, body) {
+  const trip = await loadTrip(env, id);
+  if (!trip) throw tripNotFound();
+  const ids = (Array.isArray(body.ids) ? body.ids : []).filter((x) => trip.places.some((p) => p.id === x));
+  const slots = trip.places.map((p, i) => (ids.includes(p.id) ? i : -1)).filter((i) => i >= 0);
+  const byId = Object.fromEntries(trip.places.map((p) => [p.id, p]));
+  ids.forEach((pid, k) => { trip.places[slots[k]] = byId[pid]; });
+  await saveTrip(env, trip);
+  return json({ ok: true });
 }
 
 async function removePlace(env, id, pid) {

@@ -971,6 +971,23 @@ const placeCardsHtml = (trip, list) => {
     <div class="pcards">${cards}</div></div>`;
 };
 
+// Drag place tiles to put them in a different order (admin only). Tiles with dates still sort by date.
+function mountPlaceSorter(trip, box) {
+  const cards = box && box.querySelector('.pcards');
+  if (!state.admin || !cards || !window.Sortable || cards.children.length < 2) return;
+  box.insertAdjacentHTML('afterbegin', '<p class="hint">Drag a tile to change the order of the places.</p>');
+  new Sortable(cards, {
+    animation: 150, draggable: '.pcardwrap', filter: '.tile-edit', preventOnFilter: false,
+    delay: 250, delayOnTouchOnly: true, touchStartThreshold: 8, ghostClass: 'drag-ghost',
+    onEnd: async (e) => {
+      if (e.oldIndex === e.newIndex) return;
+      const ids = [...cards.querySelectorAll('.pcardwrap')].map((w) => w.dataset.place);
+      try { await api(`/api/trips/${trip.id}/place-order`, { method: 'PUT', json: { ids } }); await refresh(); route(); toast('Order saved'); }
+      catch (err) { toast(err.message); }
+    },
+  });
+}
+
 // Moving stops into a part of the trip: the ⇄ on a card moves that stop, or tick several with "Select places".
 function mountPlaceMover(trip, box, fromPartId) {
   const bar = box && box.querySelector('.pbar');
@@ -1136,6 +1153,7 @@ function renderTrip(id) {
   if (hp) hp.onclick = () => lightbox([c], 0, trip);
   mountTripMap(trip, places, !parts.length);
   mountPlaceMover(trip, $('.pbox'), null);
+  mountPlaceSorter(trip, $('.pbox'));
   document.querySelectorAll('.partcov').forEach((b) => b.onclick = () => partCoverModal(trip, parts.find((x) => x.id === b.dataset.part)));
   extras.forEach(({ x, mount }) => mount($(`.extra[data-extra="${x.id}"]`)));
   if (!ad) return;
@@ -1175,6 +1193,7 @@ function renderPart(tripId, partId) {
 
   mountTripMap(trip, places, true);
   mountPlaceMover(trip, $('.pbox'), part.id);
+  mountPlaceSorter(trip, $('.pbox'));
   extras.forEach(({ x, mount }) => mount($(`.extra[data-extra="${x.id}"]`)));
   if (!ad) return;
   $('#addPlace').onclick = () => placeModal(trip, null, part.id);
