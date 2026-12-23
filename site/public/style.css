@@ -188,7 +188,10 @@ button:disabled { opacity: .6; cursor: wait; }
 .lightbox button { background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.25); }
 .lightbox .nav { position: absolute; top: 50%; transform: translateY(-50%); font-size: 1.6rem; padding: 10px 16px; }
 .lightbox .prev { left: 12px; } .lightbox .next { right: 12px; }
+.lightbox { touch-action: pan-y pinch-zoom; } /* sideways swipes go to the next photo (app.js) */
+@media (max-width: 520px) { .lightbox .nav { padding: 14px 18px; font-size: 2rem; } .lightbox .prev { left: 4px; } .lightbox .next { right: 4px; } }
 .lightbox .x { position: absolute; top: 14px; right: 14px; }
+.lightbox .lbcount { position: absolute; top: 20px; left: 18px; font-size: .9rem; opacity: .75; }
 
 #toast { position: fixed; bottom: 22px; left: 50%; transform: translate(-50%, 90px); background: #2b2a28; color: #fff; padding: 11px 20px; border-radius: 999px; z-index: 5000; transition: transform .25s; max-width: 90vw; }
 #toast.show { transform: translate(-50%, 0); }
@@ -229,6 +232,7 @@ button:disabled { opacity: .6; cursor: wait; }
 .ptile { margin: 0; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ptile.w1 { grid-column: span 1; } .ptile.w2 { grid-column: span 2; } .ptile.w3 { grid-column: span 3; }
 .ptile.h1 { grid-row: span 1; } .ptile.h2 { grid-row: span 2; } .ptile.h3 { grid-row: span 3; }
+@media (max-width: 520px) { .ptile.w3 { grid-column: span 2; } } /* must come after .w3 above: a 3-wide photo on a 2-column phone grid squashed every other photo */
 .tpic { flex: 1; min-height: 0; border-radius: 4px; cursor: zoom-in; }
 .ptile .cap { flex: none; height: var(--capH); margin-top: 4px; overflow: hidden; min-height: 0; overflow-wrap: anywhere; } /* --capH is set per grid from the longest caption (fitCaps in app.js) */
 .ptile .cap input { width: 100%; }

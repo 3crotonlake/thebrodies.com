@@ -116,13 +116,14 @@ function lightbox(photos, start, trip) {
     if (e.key === 'ArrowRight') go(1);
     if (e.key === 'ArrowLeft') go(-1);
   }
-  function go(d) { i = (i + d + photos.length) % photos.length; draw(); }
+  function go(d) { const n = i + d; if (n < 0 || n >= photos.length) return; i = n; draw(); } // stops at the first and last photo
   function draw() {
     const p = photos[i];
     const pl = trip.places && trip.places.find((x) => x.id === p.placeId);
     ov.innerHTML = `
       <button class="x" data-a="close">✕ Close</button>
-      ${photos.length > 1 ? '<button class="nav prev" data-a="prev">‹</button><button class="nav next" data-a="next">›</button>' : ''}
+      ${i > 0 ? '<button class="nav prev" data-a="prev">‹</button>' : ''}${i < photos.length - 1 ? '<button class="nav next" data-a="next">›</button>' : ''}
+      ${photos.length > 1 ? `<div class="lbcount">${i + 1} of ${photos.length}</div>` : ''}
       ${p.video ? `<video src="${videoUrl(p)}" poster="${photoUrl(p)}" controls autoplay playsinline></video>` : `<img src="${thumbUrl(p)}" alt="${esc(p.caption)}">`}
       <div class="cap">${esc(p.caption)}</div>
       ${state.admin ? `<div class="lbtools">
@@ -140,9 +141,22 @@ function lightbox(photos, start, trip) {
       big.onload = () => { if (photos[i] === p && img.isConnected) img.src = big.src; };
       big.src = photoUrl(p);
     }
-    for (const d of [1, -1]) { const nb = photos[(i + d + photos.length) % photos.length]; if (nb && nb !== p && !nb.video) new Image().src = photoUrl(nb); } // the next and previous photos load while you look at this one
+    for (const d of [1, -1]) { const nb = photos[i + d]; if (nb && nb !== p && !nb.video) new Image().src = photoUrl(nb); } // the next and previous photos load while you look at this one
   }
+  // on a phone: swipe left or right to go to the next or previous photo
+  let tx = null, ty = 0, swipedAt = 0;
+  ov.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || e.target.closest('video, .lbtools')) { tx = null; return; }
+    tx = e.touches[0].clientX; ty = e.touches[0].clientY;
+  }, { passive: true });
+  ov.addEventListener('touchend', (e) => {
+    if (tx === null) return;
+    const dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    tx = null;
+    if (photos.length > 1 && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) { swipedAt = Date.now(); go(dx < 0 ? 1 : -1); }
+  }, { passive: true });
   ov.addEventListener('click', async (e) => {
+    if (Date.now() - swipedAt < 500) return; // the tap a swipe can leave behind shouldn't close the viewer
     const a = e.target.dataset?.a;
     if (e.target === ov || a === 'close') return close();
     if (a === 'prev') return go(-1);
@@ -1595,7 +1609,9 @@ function makeGallery(o) {
     const onResize = () => { if (root.isConnected) fitCaps(); else window.removeEventListener('resize', onResize); };
     window.addEventListener('resize', onResize);
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => root.isConnected && fitCaps());
-    const openPhoto = (tile) => { const flat = flatPhotos(); o.openPhoto(flat, Math.max(0, flat.findIndex((p) => p.id === tile.dataset.photo))); };
+    const openPhoto = (tile) => { // the viewer goes through the photos of the tile's own section only
+      const sec = layout.sections.find((s) => s.id === tile.closest('.pgrid')?.dataset.section);
+      const flat = sec ? sec.items.filter((it) => it.photoId).map((it) => photoOf.get(it.photoId)).filter(Boolean) : flatPhotos(); o.openPhoto(flat, Math.max(0, flat.findIndex((p) => p.id === tile.dataset.photo))); };
     all('.pgrid .ptile').forEach((tile) => {
       const pic = tile.querySelector('.tpic');
       if (!pic) return; // a text box
