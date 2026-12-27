@@ -516,6 +516,13 @@ function watchModal(it, defaultKind, onDone) {
 // a list grouped by year, each year a heading that folds (the choice is remembered in this browser)
 const wlOpenKey = 'wlOpenYears';
 const wlOpenGet = () => { try { return JSON.parse(localStorage.getItem(wlOpenKey) || '{}'); } catch { return {}; } };
+// A to Z, ignoring a leading "The", "A" or "An"
+const sortTitle = (t) => String(t || '').replace(/^(the|a|an)\s+/i, '');
+const byTitle = (a, b) => sortTitle(a.title).localeCompare(sortTitle(b.title), undefined, { sensitivity: 'base', numeric: true });
+function azHtml(items) {
+  if (!items.length) return '<div class="empty">Nothing here yet.</div>';
+  return `<div class="wl-grid">${[...items].sort(byTitle).map(watchCard).join('')}</div>`;
+}
 function yearGroupsHtml(items, list) {
   if (!items.length) return '<div class="empty">Nothing here yet.</div>';
   const saved = wlOpenGet(), groups = new Map();
@@ -542,10 +549,9 @@ async function renderWatchlist(area) {
   const ad = state.admin;
   const list = w.items.filter((i) => i.kind === tab);
   const watching = tab === 'series' ? list.filter((i) => !i.seen && i.seasonsSeen > 0) : [];
-  const byYear = (a, b) => (b.year || 0) - (a.year || 0) || a.title.localeCompare(b.title);
-  watching.sort(byYear);
-  const want = list.filter((i) => !i.seen && !watching.includes(i)).sort(byYear);
-  const seen = list.filter((i) => i.seen).sort(byYear);
+  watching.sort(byTitle);
+  const want = list.filter((i) => !i.seen && !watching.includes(i)).sort(byTitle);
+  const seen = list.filter((i) => i.seen).sort(byTitle);
   const genres = [...new Set(list.map((i) => i.genre).filter(Boolean))].sort();
   const n = (k) => w.items.filter((i) => i.kind === k).length;
   $('#app').innerHTML = `<div class="wrap watchlist">
@@ -559,11 +565,10 @@ async function renderWatchlist(area) {
     </div>
     ${watching.length ? `<h2 class="wl-h">Watching <span class="meta">${watching.length}</span></h2>
     <div class="wl-grid" data-list="watching">${watching.map(watchCard).join('')}</div>` : ''}
-    <div class="wl-fold"><button type="button" class="small" data-fold="1">Open all years</button><button type="button" class="small" data-fold="0">Fold all years</button></div>
     <h2 class="wl-h">Want to see <span class="meta">${want.length}</span></h2>
-    <div class="wl-list" data-list="want">${yearGroupsHtml(want, 'want')}</div>
+    <div class="wl-list" data-list="want">${azHtml(want)}</div>
     <h2 class="wl-h">Seen <span class="meta">${seen.length}</span></h2>
-    <div class="wl-list" data-list="seen">${yearGroupsHtml(seen, 'seen')}</div>
+    <div class="wl-list" data-list="seen">${azHtml(seen)}</div>
     ${w.posters ? '<p class="meta wl-foot">Posters and details from <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>' : ''}
   </div>`;
   const redraw = (saved, goneId) => {
@@ -596,6 +601,6 @@ async function renderWatchlist(area) {
     const g = sel.value, f = (src) => src.filter((i) => !g || i.genre === g);
     const wg = $('[data-list=watching]');
     if (wg) wg.innerHTML = f(watching).map(watchCard).join('') || '<div class="empty">None in this genre.</div>';
-    for (const [k, src] of [['want', want], ['seen', seen]]) { const box = $(`[data-list=${k}]`); box.innerHTML = yearGroupsHtml(f(src), k); watchFolds(box); }
+    for (const [k, src] of [['want', want], ['seen', seen]]) { const box = $(`[data-list=${k}]`); box.innerHTML = azHtml(f(src)); }
   };
 }
