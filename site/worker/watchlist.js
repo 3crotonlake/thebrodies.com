@@ -117,6 +117,11 @@ const POSTER_FIELDS = ['tmdbId', 'posterPath', 'overview', 'genre', 'score', 'lo
 
 async function loadList(env) {
   const saved = await loadMeta(env, 'watchlist', null);
+  if (saved && !saved.seenYearsFilled) { // once: everything already marked seen before "year seen" existed counts as 2026
+    for (const it of saved.items) if (it.seen && !it.seenYear) it.seenYear = 2026;
+    saved.seenYearsFilled = true;
+    await saveMeta(env, 'watchlist', saved);
+  }
   if (saved) return saved;
   // first time: copy the old Google Sheet once (keeping any posters already found for it)
   let items = [];
@@ -172,6 +177,7 @@ function cleanItem(b, old = {}) {
     year: pick('year', (v) => int(v, 1880, 2100)),
     seasons: pick('seasons', (v) => int(v, 1, 200)),
     seasonsSeen: pick('seasonsSeen', (v) => int(v, 0, 200) || 0),
+    seenYear: pick('seenYear', (v) => int(v, 1900, 2100)),
     where: pick('where', (v) => str(v, 80)),
     rt: pick('rt', (v) => int(v, 0, 100)),
     imdb: pick('imdb', (v) => { const n = num(v); return n > 0 && n <= 10 ? Math.round(n * 10) / 10 : null; }),
@@ -184,6 +190,8 @@ function cleanItem(b, old = {}) {
     overview: pick('overview', (v) => str(v, 600)),
   };
   if (!it.title) throw new HttpError(400, 'Please give a title.');
+  if (!it.seen) it.seenYear = null; // back to Want to see
+  else if (!it.seenYear) it.seenYear = new Date(Date.now() - 5 * 3600e3).getUTCFullYear(); // just marked seen: this year (New York time)
   it.looked = !!(it.tmdbId || it.posterPath) || (old.looked && it.title === old.title && it.year === old.year);
   return it;
 }

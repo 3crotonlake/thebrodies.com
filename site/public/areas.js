@@ -385,7 +385,7 @@ async function loadWatch() {
 const starText = (n) => (n ? '★'.repeat(n) + '<span class="wl-off">' + '★'.repeat(5 - n) + '</span>' : '');
 function watchCard(it) {
   const seasons = it.kind === 'series' && it.seasons ? `${it.seasonsSeen ? `seen ${it.seasonsSeen} of ${it.seasons}` : `${it.seasons}`} season${it.seasons === 1 ? '' : 's'}` : '';
-  const bits = [it.year, it.genre, seasons].filter(Boolean).join(' · ');
+  const bits = [it.year, it.genre, seasons, it.seen && it.seenYear ? `seen ${it.seenYear}` : ''].filter(Boolean).join(' · ');
   const scores = [it.rt ? `RT ${it.rt}%` : '', it.imdb ? `IMDb ${it.imdb}` : '', it.score ? `TMDB ${it.score}` : ''].filter(Boolean).join(' · ');
   const small = it.poster ? it.poster.replace('/w342/', '/w154/') : '';
   const img = small ? `<img src="${esc(small)}" alt="" loading="lazy">` : '<span class="wl-noposter"></span>';
@@ -419,6 +419,7 @@ function watchModal(it, defaultKind, onDone) {
     <form class="wl-form">
       <div class="wl-head"><div class="wl-pv">${it.poster ? `<img src="${esc(it.poster)}" alt="">` : ''}</div><div class="wl-ov meta">${v('overview')}</div></div>
       <label class="check"><input type="checkbox" name="seen"${it.seen ? ' checked' : ''}> We’ve seen it</label>
+      <div class="wl-row wl-seenyr"><label>Year we saw it <span class="hint">(this year if left blank)</span><input name="seenYear" inputmode="numeric" maxlength="4" value="${it.seen ? v('seenYear') : ''}" placeholder="${new Date().getFullYear()}"></label><span></span></div>
       <div class="wl-row wl-series"><label>Seasons we’ve seen<input name="seasonsSeen" inputmode="numeric" value="${it.seasonsSeen || ''}"></label><span></span></div>
       <div class="wl-rate"><span>Our rating</span> ${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}">★</button>`).join('')} <button type="button" class="small" data-n="0">clear</button></div>
       <div class="wl-who"><span>Who wants it</span> ${['Evan', 'Caroline', 'Both'].map((w) => `<button type="button" class="small" data-who="${w}">${w}</button>`).join('')}</div>
@@ -455,6 +456,8 @@ function watchModal(it, defaultKind, onDone) {
   el.querySelectorAll('[data-who]').forEach((b) => (b.onclick = () => { form.who.value = form.who.value === b.dataset.who ? '' : b.dataset.who; paintWho(); }));
   paintWho();
   form.kind.onchange = showSeries; showSeries();
+  const showSeenYr = () => { $('.wl-seenyr', el).hidden = !form.seen.checked; };
+  form.seen.addEventListener('change', showSeenYr); showSeenYr();
   const refind = $('.wl-refind', el);
   if (refind) refind.onclick = () => { $('.wl-find', el).hidden = false; refind.hidden = true; const q = $('.wl-q', el); q.value = it.title; q.focus(); search(); };
 
